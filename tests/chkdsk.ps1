@@ -19,7 +19,7 @@ function add($name, $dll, $signatures) {
 function clear-keys { if (Test-Path $key) { Remove-Item $key -Recurse } }
 function put($position, $bytes) { $o = & $test write \\.\X: $position $bytes; if ($LASTEXITCODE) { "FAIL write: $o"; $script:bad++ } }
 # runs chkdsk X:, the volume must stay the same because the stand-in never writes
-function run($what, $code, $text, $options = @(), $exe = "$env:SystemRoot\System32\chkdsk.exe") {
+function run($what, $code, $text, [string[]]$options = @(), $exe = "$env:SystemRoot\System32\chkdsk.exe") {
     $before = & $test sum \\.\X:
     $o = ('N' | & $exe X: @options 2>&1) -join ' '; $rc = $LASTEXITCODE
     "     $o"
@@ -77,8 +77,9 @@ dp "create vdisk file=$w\own.vhdx maximum=1000 type=expandable" "select vdisk fi
 Start-Sleep 3
 foreach ($fs in 'NTFS', 'FAT32', 'exFAT') {
     Format-Volume -DriveLetter X -FileSystem $fs -Force | Out-Null
-    foreach ($option in @(), '/f') {
-        $o = ('N' | chkdsk X: @option 2>&1) -join ' '; $rc = $LASTEXITCODE
+    foreach ($option in '', '/f') {
+        [string[]]$a = @($option | ? { $_ })
+        $o = ('N' | chkdsk X: @a 2>&1) -join ' '; $rc = $LASTEXITCODE
         check "$fs $option, exit code" $rc 0
         check "$fs $option, own chkdsk" ($o -like "*$fs*" -and $o -notlike '*CHECKER*' -and $o -notlike '*belongs to*') True
     }
