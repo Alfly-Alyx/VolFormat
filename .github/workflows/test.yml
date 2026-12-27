@@ -25,7 +25,7 @@ jobs:
         with: { name: VolFormat-setup, path: setup/VolFormat-setup.exe }
       # a real filesystem that is added by its driver
       - uses: actions/checkout@v4
-        with: { repository: Alfly-Alyx/Ext4Fsd, ref: 039366c09973b53995fbe84fa12697282088bca8, path: ext }
+        with: { repository: Alfly-Alyx/Ext4Fsd, ref: 7ce05542853be977dd35c8382e28e83555019e20, path: ext }
       - name: build the library for ext2, ext3 and ext4
         shell: pwsh
         run: |
