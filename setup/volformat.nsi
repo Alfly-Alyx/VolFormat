@@ -113,7 +113,10 @@ Function ${un}MoveUraw
     Delete $1
     ClearErrors
     Rename "$System\uraw.dll" $1
-    ${IfNot} ${Errors}
+    ; looking at the error flag also clears it
+    ${If} ${Errors}
+        SetErrors
+    ${Else}
         ; the path for the next start must be the real one
         ${GetFileName} $1 $1
         ${If} $System != $SYSDIR
@@ -214,18 +217,24 @@ Function InstallUraw
     ${Else}
         File "/oname=$System\uraw.new" "${BUILD}\x86\uraw.dll"
     ${EndIf}
-    ${IfNot} ${Errors}
-        ${If} ${FileExists} "$System\uraw.dll"
-            Call MoveUraw
-        ${EndIf}
-        ${IfNot} ${Errors}
-            Rename "$System\uraw.new" "$System\uraw.dll"
-        ${EndIf}
-    ${EndIf}
     ${If} ${Errors}
-        Delete "$System\uraw.new"
-        SetErrors
+        Goto failed
     ${EndIf}
+    ${If} ${FileExists} "$System\uraw.dll"
+        Call MoveUraw
+        ${If} ${Errors}
+            Goto failed
+        ${EndIf}
+    ${EndIf}
+    Rename "$System\uraw.new" "$System\uraw.dll"
+    ${If} ${Errors}
+        Goto failed
+    ${EndIf}
+    Return
+
+failed:
+    Delete "$System\uraw.new"
+    SetErrors
 FunctionEnd
 
 Section
@@ -239,7 +248,9 @@ Section
         File "${BUILD}\x86\VolFormat.exe"
     ${EndIf}
     File /oname=LICENSE.txt "..\LICENSE"
-    ${IfNot} ${Errors}
+    ${If} ${Errors}
+        SetErrors
+    ${Else}
         Call InstallUraw
     ${EndIf}
     ; for example when VolFormat is running

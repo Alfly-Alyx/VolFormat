@@ -38,6 +38,15 @@ check "deleted at the next start" (@($p) -like "*\System32\ns*.tmp").Count 1
 [Runtime.InteropServices.NativeLibrary]::Free($h)
 Get-ChildItem $sys -Filter 'ns*.tmp' | Remove-Item
 
+"--- can't be written"
+check "setup" (install) 0
+$lock = [IO.File]::Open($uraw, 'Open', 'Read', 'Read')
+check "setup" (install) 3
+$lock.Close()
+check "uraw.dll" (hash $uraw) $ours
+check "no files left" (leftovers) $old
+remove
+
 "--- uraw.dll of another program"
 Copy-Item $Other $uraw; $foreign = hash $uraw
 check "setup" (install) 0
