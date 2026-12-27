@@ -25,7 +25,7 @@ jobs:
         with: { name: VolFormat-setup, path: setup/VolFormat-setup.exe }
       # a real filesystem that is added by its driver
       - uses: actions/checkout@v4
-        with: { repository: Alfly-Alyx/Ext4Fsd, ref: 7ce05542853be977dd35c8382e28e83555019e20, path: ext }
+        with: { repository: Alfly-Alyx/extfs-windows, ref: 7ce05542853be977dd35c8382e28e83555019e20, path: ext }
       - name: build the library for ext2, ext3 and ext4
         shell: pwsh
         run: |
@@ -73,14 +73,17 @@ jobs:
         run: ./tests/chkdsk.ps1 -Build $pwd\build\Release -Tools $pwd\t\x64
       # a real driver library, with a healthy and a damaged ext volume
       - uses: actions/checkout@v4
-        with: { repository: Alfly-Alyx/Ext4Fsd, ref: 3fdd85f3f4bdfd66809d49d48a2cd1d5cd4358a2, path: ext }
+        with: { repository: Alfly-Alyx/extfs-windows, ref: 84547299771c892f5a61df9c8ded4210e0e38c9e, path: ext }
+      - uses: actions/checkout@v4
+        with: { repository: Alfly-Alyx/extfs-windows, ref: 3fdd85f3f4bdfd66809d49d48a2cd1d5cd4358a2, path: disks, sparse-checkout: disks }
       - name: build the library for ext2, ext3 and ext4
         shell: cmd
         run: |
           for /f "delims=" %%i in ('"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath') do call "%%i\VC\Auxiliary\Build\vcvarsall.bat" x64
           cd ext
-          cl /nologo /MT /W3 /D_CRT_SECURE_NO_WARNINGS /LD uext\uext.c uext\volume.c uext\mkext.c /link /DEF:uext\uext.def /OUT:uext.dll ntdll.lib advapi32.lib || exit /b 1
-          7z x disks\*.xz -odisks -y >nul || exit /b 1
+          cl /nologo /MT /W3 /D_CRT_SECURE_NO_WARNINGS /LD Ext2Fmt\uext.c Ext2Fmt\volume.c Ext2Fmt\mkext.c /link /DEF:Ext2Fmt\uext.def /OUT:uext.dll ntdll.lib advapi32.lib || exit /b 1
+          7z x ..\disks\disks\*.xz -odisks -y >nul || exit /b 1
+          copy t\e2fsck.exe . >nul || exit /b 1
       - name: test with chkdsk and e2fsck
         shell: pwsh
         run: ./tests/chkdsk-ext.ps1 -Build $pwd\build\Release -Tools $pwd\t\x64 -Ext $pwd\ext
