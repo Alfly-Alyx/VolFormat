@@ -11,7 +11,7 @@
  * hexadecimal, in the order on the disk. For example HFS, but not HFS+ in an
  * HFS wrapper:
  *
- *   1024:4244+1148!482B
+ *   1024:4244+1148!482B+1148!4858
  */
 
 #ifndef _SIGNATURE_H_

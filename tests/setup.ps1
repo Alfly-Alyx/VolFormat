@@ -46,22 +46,39 @@ remove
 check "after removal" (hash $uraw) $foreign
 Remove-Item $uraw
 
-"--- uraw.dll of Ext4Fsd"
-Copy-Item $Ext "$sys\uext4.dll"; Copy-Item $Ext $uraw; $ext4 = hash $uraw
-check "setup, not registered" (install) 0
-check "uraw.dll" (hash $uraw) $ext4
-New-Item "$key\ext" -Force | Out-Null
-Set-ItemProperty "$key\ext" Library "$sys\uext4.dll"; Set-ItemProperty "$key\ext" Signatures '1080:53EF+1100:00000000'
-check "setup, registered" (install) 0
+"--- Ext4Fsd first"
+# PowerShell takes the / in the name for a separator
+function library { [Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\VolFormat\Checkers\ext2/ext3/ext4', 'Library', 'none') }
+Copy-Item $Ext "$sys\uext4.dll"; Copy-Item $Ext $uraw; Copy-Item $Other "$sys\e2fsck.exe"; $ext4 = hash $uraw
+check "setup" (install) 0
 check "uraw.dll" (hash $uraw) $ours
+check "key" (library) "$sys\uext4.dll"
 check "setup again" (install) 0
 remove
 check "given back" (hash $uraw) $ext4
-check "key of the driver" (Test-Path "$key\ext") True
+check "key is kept" (library) "$sys\uext4.dll"
+Remove-Item $uraw, "$sys\uext4.dll", "$sys\e2fsck.exe"
+
+"--- VolFormat first"
+[Microsoft.Win32.Registry]::LocalMachine.DeleteSubKeyTree('SOFTWARE\VolFormat\Checkers')
 check "setup" (install) 0
-Remove-Item "$sys\uext4.dll"
+check "no key" ("$(library)" -in '', 'none') True
+Copy-Item $Ext "$sys\uext4.dll"; Copy-Item $Other "$sys\e2fsck.exe"
+check "setup again" (install) 0
+check "key" (library) "$sys\uext4.dll"
+Remove-Item "$sys\uext4.dll", "$sys\e2fsck.exe"
 remove
 check "Ext4Fsd is gone" (hash $uraw) none
+check "key is gone" ("$(library)" -in '', 'none') True
+
+"--- key of the driver itself"
+New-Item "$key\ext" -Force | Out-Null; Set-ItemProperty "$key\ext" Library "$sys\uext4.dll"
+Copy-Item $Ext "$sys\uext4.dll"; Copy-Item $Other "$sys\e2fsck.exe"
+check "setup" (install) 0
+check "no second key" ("$(library)" -in '', 'none') True
+Remove-Item "$sys\uext4.dll", "$sys\e2fsck.exe"
+remove
+check "key of the driver is kept" (Test-Path "$key\ext") True
 Remove-Item $key -Recurse
 
 "--- older version"

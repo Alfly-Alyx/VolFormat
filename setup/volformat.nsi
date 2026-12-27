@@ -19,6 +19,7 @@ Unicode true
 !define BUILD       "..\build\Release"
 !define UNINSTALL   "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}"
 !define CHECKERS    "Software\VolFormat\Checkers"
+!define EXT4KEY     "ext2/ext3/ext4"
 !define MENU        "Software\Classes\Drive\shell\${NAME}"
 
 Name "${NAME} ${VERSION}"
@@ -162,10 +163,9 @@ Function IsUrawOfExt4Fsd
     ClearErrors
 FunctionEnd
 
-; $0: 1 if a driver has registered uext4.dll for the common uraw.dll. Without
-; that chkdsk would no longer work for ext2, ext3 and ext4.
-Function IsExt4Registered
-    StrCpy $0 0
+; Ext4Fsd doesn't write a key for the common uraw.dll. Without one chkdsk would
+; no longer work for ext2, ext3 and ext4, so do it here if it is missing.
+Function RegisterExt4Fsd
     StrCpy $1 0
     ${Do}
         EnumRegKey $2 HKLM "${CHECKERS}" $1
@@ -174,15 +174,16 @@ Function IsExt4Registered
         ${EndIf}
         ReadRegStr $3 HKLM "${CHECKERS}\$2" "Library"
         ExpandEnvStrings $3 $3
-        ReadRegStr $4 HKLM "${CHECKERS}\$2" "Signatures"
         ${If} $3 == "$SYSDIR\uext4.dll"
-        ${AndIf} $4 != ""
-            StrCpy $0 1
-            ${ExitDo}
+            ClearErrors
+            Return
         ${EndIf}
         IntOp $1 $1 + 1
     ${Loop}
     ClearErrors
+    WriteRegStr HKLM "${CHECKERS}\${EXT4KEY}" "Signatures" "1080:53EF+1100:00000000 1080:53EF+1100:01000000"
+    WriteRegStr HKLM "${CHECKERS}\${EXT4KEY}" "Library" "$SYSDIR\uext4.dll"
+    WriteRegDWORD HKLM "${UNINSTALL}" "Ext4Key" 1
 FunctionEnd
 
 ; The error flag is set if the file could not be written.
@@ -191,16 +192,17 @@ Function InstallUraw
         Call IsOurUraw
         ${If} $0 = 0
             Call IsUrawOfExt4Fsd
-            ${If} $0 = 1
-                Call IsExt4Registered
-            ${EndIf}
             ${If} $0 = 0
                 DetailPrint "uraw.dll belongs to another program and is not replaced."
                 ClearErrors
                 Return
             ${EndIf}
-            WriteRegDWORD HKLM "${UNINSTALL}" "UrawOfExt4Fsd" 1
         ${EndIf}
+    ${EndIf}
+    ; the first uext4.dll that can check a volume came together with e2fsck.exe
+    ${If} ${FileExists} "$System\uext4.dll"
+    ${AndIf} ${FileExists} "$System\e2fsck.exe"
+        Call RegisterExt4Fsd
     ${EndIf}
 
     ; first complete under another name
@@ -269,11 +271,10 @@ Section "Uninstall"
         Call un.IsOurUraw
         ${If} $0 = 1
             Call un.MoveUraw
-            ReadRegDWORD $0 HKLM "${UNINSTALL}" "UrawOfExt4Fsd"
-            ${If} $0 = 1
-            ${AndIf} ${FileExists} "$System\uext4.dll"
+            ${If} ${FileExists} "$System\uext4.dll"
+            ${AndIf} ${FileExists} "$System\e2fsck.exe"
             ${AndIfNot} ${FileExists} "$System\uraw.dll"
-                ; give Ext4Fsd back what the installation has replaced
+                ; chkdsk goes on to work for Ext4Fsd, with its own file
                 CopyFiles /SILENT "$System\uext4.dll" "$System\uraw.dll"
             ${EndIf}
         ${EndIf}
@@ -283,6 +284,11 @@ Section "Uninstall"
     Delete "$INSTDIR\LICENSE.txt"
     Delete "$INSTDIR\Uninstall.exe"
     RMDir "$INSTDIR"
+    ReadRegDWORD $0 HKLM "${UNINSTALL}" "Ext4Key"
+    ${If} $0 = 1
+    ${AndIfNot} ${FileExists} "$System\uext4.dll"
+        DeleteRegKey HKLM "${CHECKERS}\${EXT4KEY}"
+    ${EndIf}
     DeleteRegKey HKLM "${MENU}"
     DeleteRegKey HKLM "${UNINSTALL}"
 
