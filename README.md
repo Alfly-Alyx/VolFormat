@@ -50,8 +50,11 @@ These are the limits of the filesystems, VolFormat adds none:
 
 - It formats existing volumes. It does not create, delete or resize partitions,
   a new disk needs a partition first ("Disk Management" in Windows).
-- It does not check, repair or convert a filesystem, and it can't undo a format.
-  A cancelled format leaves a volume that must be formatted again.
+- It does not check, repair or convert a filesystem itself. It installs a library
+  (`uraw.dll`, not in version 1.0.1) that lets `chkdsk` of Windows use the checker
+  of a driver, if the driver has registered one.
+- It can't undo a format. A cancelled format leaves a volume that must be
+  formatted again.
 - FAT12, FAT16 and UDF are not included.
 - The list only has local disks with a drive letter: no network drives, CDs,
   DVDs or letters made with `subst`. A volume without a letter can be given as

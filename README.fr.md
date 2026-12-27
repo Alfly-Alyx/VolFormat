@@ -54,9 +54,12 @@ Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
 - Il formate des volumes existants. Il ne crée, ne supprime et ne redimensionne
   pas de partition : un disque neuf doit d'abord en recevoir une (« Gestion des
   disques » de Windows).
-- Il ne vérifie, ne répare et ne convertit pas un système de fichiers, et ne peut
-  pas annuler un formatage terminé. Un formatage interrompu laisse un volume à
-  reformater.
+- Il ne vérifie, ne répare et ne convertit pas lui-même un système de fichiers. Il
+  installe une bibliothèque (`uraw.dll`, absente de la version 1.0.1) qui permet
+  au `chkdsk` de Windows d'utiliser le vérificateur d'un driver, si celui-ci en a
+  inscrit un.
+- Il ne peut pas annuler un formatage terminé. Un formatage interrompu laisse un
+  volume à reformater.
 - FAT12, FAT16 et UDF ne sont pas inclus.
 - La liste ne montre que les disques locaux qui ont une lettre : pas de lecteur
   réseau, de CD, de DVD ni de lettre créée par `subst`. Un volume sans lettre
