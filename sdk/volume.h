@@ -16,6 +16,7 @@ extern "C" {
 #endif
 
 typedef struct _VOLUME {
+    PCWSTR      Name;               /* NT path */
     HANDLE      Handle;
     PUCHAR      Buffer;             /* page aligned */
     ULONGLONG   Size;               /* in bytes */
@@ -36,7 +37,10 @@ DWORD VolumeAcquire(const VOLFMT_REQUEST *Request, PVOLUME Volume);
 DWORD VolumeWrite(PVOLUME Volume, ULONGLONG Offset, const void *Data,
                   ULONG Length);
 
-/* returns when everything is on the disk */
+/*
+ * Returns when everything is on the disk. Remove the signatures of the old
+ * filesystem before the first call, the volume can get mounted again here.
+ */
 DWORD VolumeFlush(PVOLUME Volume);
 
 /* unlocks the volume, Windows then looks for a filesystem on it again */

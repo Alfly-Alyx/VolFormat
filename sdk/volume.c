@@ -76,6 +76,12 @@ static DWORD LockVolume(HANDLE Handle)
     return rc;
 }
 
+/* filesystems hide the sectors after their own end, ignore errors */
+static void AllowAllSectors(HANDLE Handle)
+{
+    Control(Handle, FSCTL_ALLOW_EXTENDED_DASD_IO, NULL, 0, NULL, 0);
+}
+
 static DWORD LockAndDismount(const VOLFMT_REQUEST *Request, PHANDLE Handle)
 {
     DWORD rc;
@@ -122,6 +128,9 @@ DWORD VolumeAcquire(const VOLFMT_REQUEST *Request, PVOLUME Volume)
     DWORD                       rc;
 
     memset(Volume, 0, sizeof(*Volume));
+    Volume->Name = Request->Volume;
+    memset(&Length, 0, sizeof(Length));
+    memset(&Geometry, 0, sizeof(Geometry));
     Volume->Buffer = (PUCHAR)VirtualAlloc(NULL, BUFFER_SIZE, MEM_COMMIT,
                                           PAGE_READWRITE);
     if (Volume->Buffer == NULL) {
@@ -149,9 +158,7 @@ DWORD VolumeAcquire(const VOLFMT_REQUEST *Request, PVOLUME Volume)
         return rc;
     }
 
-    /* filesystems hide the sectors after their own end, ignore errors */
-    Control(Volume->Handle, FSCTL_ALLOW_EXTENDED_DASD_IO, NULL, 0, NULL, 0);
-
+    AllowAllSectors(Volume->Handle);
     Volume->Size = (ULONGLONG)Length.Length.QuadPart;
     Volume->SectorSize = Geometry.BytesPerSector;
     if (Control(Volume->Handle, IOCTL_DISK_GET_PARTITION_INFO_EX, NULL, 0,
@@ -193,14 +200,40 @@ DWORD VolumeWrite(PVOLUME Volume, ULONGLONG Offset, const void *Data,
 
 DWORD VolumeFlush(PVOLUME Volume)
 {
+    HANDLE Handle;
     DWORD rc;
 
     if (FlushFileBuffers(Volume->Handle)) {
         return ERROR_SUCCESS;
     }
+    rc = GetLastError();
+
+    /*
+     * The drivers for FAT and exFAT don't flush a volume that is dismounted.
+     * Their signature is gone by now, so Windows doesn't use them any more
+     * for a new handle.
+     */
+    if (rc == ERROR_NOT_READY) {
+        Control(Volume->Handle, FSCTL_UNLOCK_VOLUME, NULL, 0, NULL, 0);
+        CloseHandle(Volume->Handle);
+        Volume->Handle = INVALID_HANDLE_VALUE;
+        rc = OpenVolume(Volume->Name, &Handle);
+        if (rc) {
+            return rc;
+        }
+        Volume->Handle = Handle;
+        if (LockVolume(Handle)) {
+            /* not ERROR_ACCESS_DENIED, something has been written */
+            return ERROR_BUSY;
+        }
+        AllowAllSectors(Handle);
+        if (FlushFileBuffers(Handle)) {
+            return ERROR_SUCCESS;
+        }
+        rc = GetLastError();
+    }
 
     /* not all devices have a cache to flush */
-    rc = GetLastError();
     if (rc == ERROR_INVALID_FUNCTION || rc == ERROR_NOT_SUPPORTED) {
         return ERROR_SUCCESS;
     }
@@ -211,8 +244,10 @@ void VolumeRelease(const VOLFMT_REQUEST *Request, PVOLUME Volume)
 {
     HANDLE Handle;
 
-    Control(Volume->Handle, FSCTL_UNLOCK_VOLUME, NULL, 0, NULL, 0);
-    CloseHandle(Volume->Handle);
+    if (Volume->Handle != INVALID_HANDLE_VALUE) {
+        Control(Volume->Handle, FSCTL_UNLOCK_VOLUME, NULL, 0, NULL, 0);
+        CloseHandle(Volume->Handle);
+    }
     VirtualFree(Volume->Buffer, 0, MEM_RELEASE);
 
     /*

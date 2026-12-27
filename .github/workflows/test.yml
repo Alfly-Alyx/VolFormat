@@ -8,48 +8,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get install -y dosfstools >/dev/null; sudo tests/mkfat.sh
-  build:
-    runs-on: windows-2022
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: microsoft/setup-msbuild@v2
-      - shell: pwsh
-        run: |
-          foreach ($c in 'Release', 'Debug') { foreach ($p in 'x86', 'x64', 'ARM64') {
-            msbuild VolFormat.sln /m /v:m /p:Configuration=$c /p:Platform=$p; if ($LASTEXITCODE) { exit 1 } } }
-          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 setup\volformat.nsi; if ($LASTEXITCODE) { exit 1 }
-          Copy-Item setup\VolFormat-setup.exe build\Release
-      # a real filesystem that is added by its driver
-      - uses: actions/checkout@v4
-        with: { repository: Alfly-Alyx/Ext4Fsd, ref: f1384d34f71503c9f4834db945a7f7fe9857628f, path: ext }
-      - shell: pwsh
-        run: |
-          msbuild ext\Ext2Fmt\uext.vcxproj /v:m /p:Configuration=Release /p:Platform=x64 "/p:SolutionDir=$pwd\ext\"; if ($LASTEXITCODE) { exit 1 }
-          Copy-Item (Get-ChildItem ext\Ext2Fmt -Recurse -Include uext.dll)[0] build\Release\x64
-      - uses: actions/upload-artifact@v4
-        with: { name: VolFormat, path: build/Release }
   windows:
-    needs: build
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: VolFormat, path: bin }
-      - shell: pwsh
+      - uses: microsoft/setup-msbuild@v2
+      - name: build
+        shell: pwsh
         run: |
-          mkdir out | Out-Null; $b = "$pwd\bin"
-          ./tests/windows.ps1 -Setup $b\VolFormat-setup.exe -Sample $b\x64\samplefs.dll -Ext $b\x64\uext.dll -Out $pwd\out
+          foreach ($c in 'Release', 'Debug') { foreach ($p in 'x86', 'x64', 'ARM64') {
+            msbuild VolFormat.sln /m /v:m /p:Configuration=$c /p:Platform=$p; if ($LASTEXITCODE) { exit 1 } } }
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 setup\volformat.nsi; if ($LASTEXITCODE) { exit 1 }
       - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: disks, path: out }
+        continue-on-error: true
+        with: { name: VolFormat-setup, path: setup/VolFormat-setup.exe }
+      # a real filesystem that is added by its driver
+      - uses: actions/checkout@v4
+        with: { repository: Alfly-Alyx/Ext4Fsd, ref: 039366c09973b53995fbe84fa12697282088bca8, path: ext }
+      - name: build the library for ext2, ext3 and ext4
+        shell: pwsh
+        run: |
+          msbuild ext\Ext2Fmt\uext.vcxproj /v:m /p:Configuration=Release /p:Platform=x64 "/p:SolutionDir=$pwd\ext\"; if ($LASTEXITCODE) { exit 1 }
+          mkdir out | Out-Null
+          Copy-Item (Get-ChildItem ext\Ext2Fmt -Recurse -Include uext.dll)[0] build\Release\x64
+      - name: test
+        shell: pwsh
+        run: ./tests/windows.ps1 -Setup $pwd\setup\VolFormat-setup.exe -Sample $pwd\build\Release\x64\samplefs.dll -Ext $pwd\build\Release\x64\uext.dll -Out $pwd\out
+      - uses: actions/cache/save@v4
+        with: { path: out, key: "disks-${{ github.run_id }}-${{ github.run_attempt }}", enableCrossOsArchive: true }
   verify:
     needs: windows
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: disks, path: out }
+      - uses: actions/cache/restore@v4
+        with: { path: out, key: "disks-${{ github.run_id }}-${{ github.run_attempt }}", enableCrossOsArchive: true, fail-on-cache-miss: true }
       - run: sudo apt-get install -y dosfstools >/dev/null; sudo tests/verify.sh out

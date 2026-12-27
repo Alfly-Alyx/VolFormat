@@ -329,7 +329,7 @@ static ULONGLONG VolumeSize(PCWSTR Name)
     return Size;
 }
 
-/* text for the list of drives */
+/* size, filesystem and label, like "64 GB exFAT, Backup" */
 static void DescribeVolume(WCHAR Letter, PCWSTR Name, PWSTR Text, size_t Count)
 {
     WCHAR       Root[] = L"X:\\";
@@ -338,9 +338,9 @@ static void DescribeVolume(WCHAR Letter, PCWSTR Name, PWSTR Text, size_t Count)
     ULONGLONG   Size = VolumeSize(Name) / MB;
 
     if (Size >= 10 * KB) {
-        swprintf(SizeText, ARRAYSIZE(SizeText), L", %llu GB", Size / KB);
+        swprintf(SizeText, ARRAYSIZE(SizeText), L"%llu GB ", Size / KB);
     } else if (Size) {
-        swprintf(SizeText, ARRAYSIZE(SizeText), L", %llu MB", Size);
+        swprintf(SizeText, ARRAYSIZE(SizeText), L"%llu MB ", Size);
     }
 
     if (Letter) {
@@ -349,24 +349,23 @@ static void DescribeVolume(WCHAR Letter, PCWSTR Name, PWSTR Text, size_t Count)
                                    NULL, Type, MAX_PATH)) {
             lstrcpyW(Type, L"not formatted");
         }
-        swprintf(Text, Count, L"%lc: %.32ls (%.32ls%ls)", Letter,
-                 VolumeLabel, Type, SizeText);
-    } else {
-        swprintf(Text, Count, L"%.64ls%ls", Name, SizeText);
     }
+    swprintf(Text, Count, L"%ls%.32ls%ls%.32ls", SizeText, Type,
+             VolumeLabel[0] ? L", " : L"", VolumeLabel);
 }
 
 static void FillDrives(HWND List)
 {
-    WCHAR   Letter, Name[] = L"\\??\\X:", Text[160];
+    WCHAR   Letter, Root[] = L"X:\\";
+    PCWSTR  Short;
     DWORD   Drives = GetLogicalDrives();
     int     Index, Selected = -1;
 
     ComboBox_ResetContent(List);
 
     if (DevicePath[0]) {
-        DescribeVolume(0, DevicePath, Text, ARRAYSIZE(Text));
-        Index = (int)SendMessageW(List, CB_ADDSTRING, 0, (LPARAM)Text);
+        Short = wcsrchr(DevicePath, L'\\') + 1;
+        Index = (int)SendMessageW(List, CB_ADDSTRING, 0, (LPARAM)Short);
         ComboBox_SetItemData(List, Index, 0);
         Selected = Index;
     }
@@ -375,9 +374,8 @@ static void FillDrives(HWND List)
         if (!(Drives & (1u << (Letter - L'A'))) || !CanFormat(Letter)) {
             continue;
         }
-        Name[4] = Letter;
-        DescribeVolume(Letter, Name, Text, ARRAYSIZE(Text));
-        Index = (int)SendMessageW(List, CB_ADDSTRING, 0, (LPARAM)Text);
+        Root[0] = Letter;
+        Index = (int)SendMessageW(List, CB_ADDSTRING, 0, (LPARAM)Root);
         ComboBox_SetItemData(List, Index, Letter);
         if (Letter == FirstLetter) {
             Selected = Index;
@@ -404,6 +402,7 @@ static void FillDrives(HWND List)
 #define FCC_VOLUME_TOO_SMALL            18
 #define FCC_VOLUME_TOO_BIG              19
 #define FCC_NO_MEDIA_IN_DRIVE           20
+#define FCC_NOT_ALIGNED                 37
 
 typedef BOOLEAN (WINAPI *FMIFS_CALLBACK)(int Command, ULONG Action,
                                          PVOID Data);
@@ -456,6 +455,9 @@ static BOOLEAN WINAPI FmifsCallback(int Command, ULONG Action, PVOID Data)
         break;
     case FCC_NO_MEDIA_IN_DRIVE:
         rc = ERROR_NOT_READY;
+        break;
+    case FCC_NOT_ALIGNED:
+        rc = ERROR_OFFSET_ALIGNMENT_VIOLATION;
         break;
     }
 
@@ -587,12 +589,43 @@ static void EnableControls(BOOL Enable)
     SetDlgItemTextW(Dialog, IDCANCEL, Enable ? L"Close" : L"Cancel");
 }
 
+/* add a line to the text box */
+static void Log(PCWSTR Format, ...)
+{
+    HWND    Box = GetDlgItem(Dialog, IDC_LOG);
+    WCHAR   Text[512];
+    va_list List;
+    int     Length;
+
+    va_start(List, Format);
+    vswprintf(Text, ARRAYSIZE(Text) - 2, Format, List);
+    va_end(List);
+    Text[ARRAYSIZE(Text) - 3] = 0;
+    lstrcatW(Text, L"\r\n");
+
+    Length = GetWindowTextLengthW(Box);
+    SendMessageW(Box, EM_SETSEL, Length, Length);
+    SendMessageW(Box, EM_REPLACESEL, FALSE, (LPARAM)Text);
+}
+
 static WCHAR SelectedLetter(void)
 {
     HWND List = GetDlgItem(Dialog, IDC_DRIVE);
     int Index = ComboBox_GetCurSel(List);
 
     return Index < 0 ? 0 : (WCHAR)ComboBox_GetItemData(List, Index);
+}
+
+/* the NT path of the selected drive */
+static void GetVolumeName(PWSTR Name, int Count)
+{
+    WCHAR Letter = SelectedLetter();
+
+    if (Letter) {
+        swprintf(Name, Count, L"\\??\\%lc:", Letter);
+    } else {
+        lstrcpynW(Name, DevicePath, Count);
+    }
 }
 
 static const FILESYSTEM *SelectedFileSystem(void)
@@ -627,12 +660,25 @@ static void OnSelectFileSystem(void)
     }
 }
 
+static void ShowInfo(void)
+{
+    WCHAR Name[MAX_PATH], Text[160] = L"";
+
+    if (ComboBox_GetCurSel(GetDlgItem(Dialog, IDC_DRIVE)) >= 0) {
+        GetVolumeName(Name, ARRAYSIZE(Name));
+        DescribeVolume(SelectedLetter(), Name, Text, ARRAYSIZE(Text));
+    }
+    SetDlgItemTextW(Dialog, IDC_INFO, Text);
+}
+
 /* Windows can only format volumes that have a drive letter */
 static void OnSelectDrive(void)
 {
     HWND List = GetDlgItem(Dialog, IDC_FS);
     WCHAR Root[] = L"X:\\", Current[MAX_PATH] = L"";
     int i, Index, Selected = 0;
+
+    ShowInfo();
 
     /* start with the filesystem that is on it now */
     if (SelectedLetter()) {
@@ -661,19 +707,19 @@ static void StartFormat(void)
 {
     Cancelled = FALSE;
     EnableControls(FALSE);
-    SetDlgItemTextW(Dialog, IDC_STATUS, L"Formatting...");
+    SendDlgItemMessageW(Dialog, IDC_PROGRESS, PBM_SETPOS, 0, 0);
+    Log(L"Formatting...");
 
     Thread = CreateThread(NULL, 0, FormatThread, NULL, 0, NULL);
     if (Thread == NULL) {
         EnableControls(TRUE);
-        SetDlgItemTextW(Dialog, IDC_STATUS, L"");
         Message(MB_OK | MB_ICONERROR, L"The format could not be started.");
     }
 }
 
 static void OnStart(void)
 {
-    WCHAR   Drive[160], Text[512];
+    WCHAR   Info[160], Drive[MAX_PATH], Text[768];
     HWND    Blocks = GetDlgItem(Dialog, IDC_BLOCK);
     WCHAR   Letter = SelectedLetter();
     int     Index;
@@ -688,11 +734,7 @@ static void OnStart(void)
         return;
     }
 
-    if (Letter) {
-        swprintf(Volume, ARRAYSIZE(Volume), L"\\??\\%lc:", Letter);
-    } else {
-        lstrcpynW(Volume, DevicePath, ARRAYSIZE(Volume));
-    }
+    GetVolumeName(Volume, ARRAYSIZE(Volume));
     if (Letter ? !CanFormat(Letter) : IsSystemVolume(Volume)) {
         Message(MB_OK | MB_ICONERROR,
                 L"Windows needs this volume, it can't be formatted.");
@@ -700,10 +742,11 @@ static void OnStart(void)
     }
 
     /* describe it again, the media could have been changed */
-    DescribeVolume(Letter, Volume, Drive, ARRAYSIZE(Drive));
+    DescribeVolume(Letter, Volume, Info, ARRAYSIZE(Info));
+    lstrcpynW(Drive, Letter ? Volume + 4 : Volume, ARRAYSIZE(Drive));
     swprintf(Text, ARRAYSIZE(Text),
-             L"ALL DATA on this volume will be lost:\n\n%ls\n\n"
-             L"Format it as %ls?", Drive, FileSystem->Name);
+             L"ALL DATA on this volume will be lost:\n\n%ls  %ls\n\n"
+             L"Format it as %ls?", Drive, Info, FileSystem->Name);
     if (Message(MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2, Text) != IDYES) {
         return;
     }
@@ -722,6 +765,12 @@ static void OnStart(void)
     }
     Request.Progress = FormatProgress;
 
+    SetDlgItemTextW(Dialog, IDC_LOG, L"");
+    Log(L"Drive: %ls  %ls", Drive, Info);
+    Log(L"File system: %ls", FileSystem->Name);
+    if (Request.BlockSize) {
+        Log(L"Allocation unit size: %lu bytes", Request.BlockSize);
+    }
     StartFormat();
 }
 
@@ -737,6 +786,10 @@ static PCWSTR ErrorText(DWORD rc)
     case ERROR_NOT_SUPPORTED:
         return L"The volume is too large for this file system and "
                L"allocation unit size.";
+    case ERROR_OFFSET_ALIGNMENT_VIOLATION:
+        return L"The start of the partition is not a multiple of the "
+               L"allocation unit size, what Windows needs on this type of "
+               L"disk. Select a smaller size.";
     case ERROR_LABEL_TOO_LONG:
         return L"The volume label is too long.";
     case ERROR_INVALID_NAME:
@@ -764,7 +817,7 @@ static void OnDone(DWORD rc)
             return;
         }
         EnableControls(TRUE);
-        SetDlgItemTextW(Dialog, IDC_STATUS, L"");
+        Log(L"Not formatted, the volume is in use.");
         return;
     }
 
@@ -773,12 +826,11 @@ static void OnDone(DWORD rc)
                         rc == ERROR_SUCCESS ? 100 : 0, 0);
 
     if (rc == ERROR_SUCCESS) {
-        SetDlgItemTextW(Dialog, IDC_STATUS, L"Format complete.");
+        Log(L"Format complete.");
         Message(MB_OK | MB_ICONINFORMATION, L"Format complete.");
     } else if (rc == ERROR_CANCELLED) {
-        SetDlgItemTextW(Dialog, IDC_STATUS,
-                        L"Cancelled. The volume must be formatted before it "
-                        L"can be used.");
+        Log(L"Cancelled. The volume must be formatted before it can be "
+            L"used.");
     } else {
         FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM |
                        FORMAT_MESSAGE_IGNORE_INSERTS, NULL, rc, 0,
@@ -786,7 +838,7 @@ static void OnDone(DWORD rc)
         swprintf(Text, ARRAYSIZE(Text),
                  L"The format failed with error %lu.\n\n%ls",
                  rc, ErrorText(rc) ? ErrorText(rc) : Error);
-        SetDlgItemTextW(Dialog, IDC_STATUS, L"The format failed.");
+        Log(L"The format failed with error %lu.", rc);
         Message(MB_OK | MB_ICONERROR, Text);
     }
 
@@ -797,6 +849,7 @@ static void OnDone(DWORD rc)
         SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, Root, NULL);
     }
     FillDrives(GetDlgItem(Dialog, IDC_DRIVE));
+    ShowInfo();
 }
 
 static void OnInit(HWND hWnd)
@@ -813,16 +866,28 @@ static void OnInit(HWND hWnd)
     OnSelectDrive();
 }
 
+/* the text box is read-only, but not disabled */
+static INT_PTR LogColor(HDC Dc)
+{
+    SetTextColor(Dc, GetSysColor(COLOR_WINDOWTEXT));
+    SetBkColor(Dc, GetSysColor(COLOR_WINDOW));
+    return (INT_PTR)GetSysColorBrush(COLOR_WINDOW);
+}
+
 static INT_PTR CALLBACK DialogProc(HWND hWnd, UINT Msg, WPARAM wParam,
                                    LPARAM lParam)
 {
-    UNREFERENCED_PARAMETER(lParam);
-
     switch (Msg) {
 
     case WM_INITDIALOG:
         OnInit(hWnd);
         return TRUE;
+
+    case WM_CTLCOLORSTATIC:
+        if ((HWND)lParam == GetDlgItem(hWnd, IDC_LOG)) {
+            return LogColor((HDC)wParam);
+        }
+        break;
 
     case WM_FORMAT_PROGRESS:
         SendDlgItemMessageW(hWnd, IDC_PROGRESS, PBM_SETPOS, wParam, 0);
@@ -851,7 +916,7 @@ static INT_PTR CALLBACK DialogProc(HWND hWnd, UINT Msg, WPARAM wParam,
             if (Thread) {
                 /* OnDone is called when the thread has stopped */
                 InterlockedExchange(&Cancelled, TRUE);
-                SetDlgItemTextW(hWnd, IDC_STATUS, L"Cancelling...");
+                Log(L"Cancelling...");
             } else {
                 EndDialog(hWnd, 0);
             }

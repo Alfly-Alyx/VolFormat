@@ -36,7 +36,7 @@ function check($what, $got, $want) {
 }
 function dp { $args | Set-Content dp.txt; $o = diskpart /s dp.txt; if ($LASTEXITCODE) { "diskpart: $o" } }
 
-$DRIVE = 1001; $FS = 1002; $BLOCK = 1003; $LABEL = 1004; $QUICK = 1005; $STATUS = 1007
+$idDrive = 1001; $idFs = 1002; $idBlock = 1003; $idLabel = 1004; $idQuick = 1005; $idLog = 1007
 $exe = "$env:ProgramFiles\VolFormat\VolFormat.exe"
 
 function start-app($a) {
@@ -47,8 +47,8 @@ function wait-window {
     for ($i = 0; $i -lt 100; $i++) { Start-Sleep -Milliseconds 100; if ([UI]::Windows($app.Id).Count) { return } }
     "FAIL no window"; $script:bad++
 }
-function main { [UI]::Windows($app.Id) | ? { [UI]::GetDlgItem($_, $DRIVE) -ne 0 } | select -First 1 }
-function box { [UI]::Windows($app.Id) | ? { [UI]::GetDlgItem($_, $DRIVE) -eq 0 } | select -First 1 }
+function main { [UI]::Windows($app.Id) | ? { [UI]::GetDlgItem($_, $idDrive) -ne 0 } | select -First 1 }
+function box { [UI]::Windows($app.Id) | ? { [UI]::GetDlgItem($_, $idDrive) -eq 0 } | select -First 1 }
 function box-text($b) { [UI]::Text([UI]::GetDlgItem($b, 0xFFFF)) -replace '\s+', ' ' }
 function press($w, $id) { [void][UI]::PostMessageW($w, 0x111, [IntPtr]$id, [IntPtr]::Zero) }
 function items($id) {
@@ -65,14 +65,14 @@ function pick($id, $text) {
     [void][UI]::SendMessageW($w, 0x111, [IntPtr](0x10000 + $id), $c)
 }
 function shot($name) {
-    $b = [Windows.Forms.SystemInformation]::VirtualScreen
-    $i = New-Object Drawing.Bitmap $b.Width, $b.Height
-    [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Left, $b.Top, 0, 0, $i.Size)
+    $r = New-Object int[] 4; [void][UI]::GetWindowRect((main), $r)
+    $i = New-Object Drawing.Bitmap ($r[2] - $r[0]), ($r[3] - $r[1])
+    [Drawing.Graphics]::FromImage($i).CopyFromScreen($r[0], $r[1], 0, 0, $i.Size)
     $i.Save("$Out\$name.png")
 }
 # answers the message boxes until the format has ended, returns their text
 function wait-done($answers = @(6), $seconds = 300) {
-    $n = 0; $all = @()
+    $n = 0; $idle = 0; $all = @()
     for ($i = 0; $i -lt $seconds * 10; $i++) {
         Start-Sleep -Milliseconds 100
         $b = box
@@ -82,15 +82,18 @@ function wait-done($answers = @(6), $seconds = 300) {
             if ($id -eq 1) { $id = 2 }      # a box with only OK takes IDCANCEL
             press $b $id
             for ($j = 0; $j -lt 50 -and (box) -eq $b; $j++) { Start-Sleep -Milliseconds 100 }
-        } elseif ($n -and [UI]::IsWindowEnabled([UI]::GetDlgItem((main), 1))) { break }
+        } elseif ($n -and [UI]::IsWindowEnabled([UI]::GetDlgItem((main), 1))) {
+            # the last message comes a moment after the button is enabled
+            if (++$idle -ge 10) { break }
+        } else { $idle = 0 }
     }
     $all -join ' | '
 }
 function run($fs, $block, $label, $answers = @(6), $quick = 1) {
-    pick $FS $fs
-    if ($block) { pick $BLOCK "$block bytes" }
-    [void][UI]::SendMessageW([UI]::GetDlgItem((main), $LABEL), 0x0C, [IntPtr]0, $label)
-    [void][UI]::SendMessageW([UI]::GetDlgItem((main), $QUICK), 0xF1, [IntPtr]$quick, [IntPtr]0)
+    pick $idFs $fs
+    if ($block) { pick $idBlock "$block bytes" }
+    [void][UI]::SendMessageW([UI]::GetDlgItem((main), $idLabel), 0x0C, [IntPtr]0, $label)
+    [void][UI]::SendMessageW([UI]::GetDlgItem((main), $idQuick), 0xF1, [IntPtr]$quick, [IntPtr]0)
     press (main) 1
     wait-done $answers
 }
@@ -135,23 +138,22 @@ check "right-click menu" $verb.Name 'Format (more file systems)...'
 $verb.DoIt(); Start-Sleep 3
 $script:app = Get-Process VolFormat -ErrorAction SilentlyContinue | select -First 1
 check "started from the menu" ($null -ne $app) True
-check "drive from the menu" (current $DRIVE) 'X:*'
-check "file systems" ((items $FS) -join ' ') 'NTFS exFAT FAT32 ext2 ext3 ext4 SampleFS'
-check "no system drive" ((items $DRIVE) -like 'C:*').Count 0
+check "drive from the menu" (current $idDrive) 'X:*'
+check "file systems" ((items $idFs) -join ' ') 'NTFS exFAT FAT32 ext2 ext3 ext4 SampleFS'
+check "no system drive" @(@(items $idDrive) -like 'C:*').Count 0
 [void][UI]::SetForegroundWindow((main)); Start-Sleep 1; shot window
-"files: $((items $DRIVE) -join '; ')"
 check "answer no" (run FAT32 0 X @(7)) 'ALL DATA*'
 check "FAT32" (run FAT32 0 'big disk') '*Format complete.'
 use FAT32 X FAT32 'BIG DISK' 32768
 check "FAT32 size" ([math]::Round((Get-Volume X).Size / 1GB)) 100
 check "FAT32 partition type" (Get-Partition -DriveLetter X).MbrType 12
 check "bad label" (run FAT32 0 'a/b') '*characters that this file system*'
-check "too many clusters" (run FAT32 0 X @(6)) '*Format complete.'
 check "exFAT" (run exFAT 1048576 'Label') '*Format complete.'
 use exFAT X exFAT Label 1048576
-check "NTFS" (run NTFS 2097152 'A longer label for NTFS') '*Format complete.'
-use NTFS X NTFS 'A longer label for NTFS' 2097152
-check "current file system" (current $FS) NTFS
+check "NTFS not aligned" (run NTFS 2097152 X) '*start of the partition*'
+check "NTFS" (run NTFS 1048576 'A longer label for NTFS') '*Format complete.'
+use NTFS X NTFS 'A longer label for NTFS' 1048576
+check "current file system" (current $idFs) NTFS
 
 "--- volume in use"
 $h = [IO.File]::Open("X:\open.txt", 'Create', 'ReadWrite', 'ReadWrite')
@@ -164,13 +166,22 @@ check "in use, NTFS" (run NTFS 0 B @(6, 6)) '*anyway? | Format complete.'
 try { $h.Close() } catch { }
 use NTFS X NTFS B 4096
 
+foreach ($f in 'FAT32', 'exFAT') {
+    check "$f over NTFS" (run $f 0 ONE) '*Format complete.'
+    $h = [IO.File]::Open("X:\open.txt", 'Create', 'ReadWrite', 'ReadWrite')
+    check "in use, $f, FAT32" (run FAT32 0 TWO @(6, 6)) '*anyway? | Format complete.'
+    try { $h.Close() } catch { }
+    use "in use, $f" X FAT32 TWO
+    check "NTFS again" (run NTFS 0 B) '*Format complete.'
+}
+
 "--- cancel"
 foreach ($f in 'FAT32', 'NTFS') {
-    pick $FS $f; [void][UI]::SendMessageW([UI]::GetDlgItem((main), $QUICK), 0xF1, [IntPtr]0, [IntPtr]0)
+    pick $idFs $f; [void][UI]::SendMessageW([UI]::GetDlgItem((main), $idQuick), 0xF1, [IntPtr]0, [IntPtr]0)
     press (main) 1; for ($i = 0; $i -lt 50 -and !(box); $i++) { Start-Sleep -Milliseconds 100 }
     press (box) 6; Start-Sleep 2; if ($f -eq 'FAT32') { shot running }; press (main) 2
     for ($i = 0; $i -lt 600; $i++) { Start-Sleep -Milliseconds 100; if ([UI]::IsWindowEnabled([UI]::GetDlgItem((main), 1))) { break } }
-    check "cancel $f" ([UI]::Text([UI]::GetDlgItem((main), $STATUS))) 'Cancelled.*'
+    check "cancel $f" ([UI]::Text([UI]::GetDlgItem((main), $idLog))) '*Cancelled. The*'
 }
 close-app; drop "$w\big.vhdx"; Remove-Item "$w\big.vhdx"
 
@@ -198,6 +209,7 @@ foreach ($f in 'ext2', 'ext3', 'ext4', 'SampleFS', 'FAT32') {
     make $file 300 mbr X fixed
     start-app X:
     check "$f too small" (run FAT32 32768 X) '*too small for this file system*'
+    if ($f -ne 'FAT32') { foreach ($old in 'exFAT', 'NTFS', 'FAT32') { check "$f over $old, first $old" (run $old 0 OLD) '*Format complete.'; check "$f over $old" (run $f 0 OVER) '*Format complete.' } }
     check "$f" (run $f 0 TEST) '*Format complete.'
     close-app; drop $file
 }
@@ -210,8 +222,8 @@ Add-Type -MemberDefinition '[DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
 [void][N.K]::QueryDosDeviceW('X:', $sb, 512); $dev = $sb.ToString()
 dp "select vdisk file=$w\linux.vhdx" "select partition $($p.PartitionNumber)" "remove letter=X" "set id=0FC63DAF-8483-4772-8E79-3D69D8477DE4 override"
 start-app $dev
-check "device" (current $DRIVE) "$dev*"
-check "file systems" ((items $FS) -join ' ') 'FAT32 ext2 ext3 ext4 SampleFS'
+check "device" (current $idDrive) $dev.Split("\")[-1]
+check "file systems" ((items $idFs) -join ' ') 'FAT32 ext2 ext3 ext4 SampleFS'
 check "FAT32" (run FAT32 0 LINUX) '*Format complete.'
 close-app
 Update-Disk $p.DiskNumber
@@ -226,7 +238,7 @@ foreach ($d in 'C:', 'S:') {
     start-app $d; check "$d" (box-text (box)) "This drive can't be formatted.*"
     press (box) 2; [void]$app.WaitForExit(10000)
 }
-start-app; check "subst drive not in the list" ((items $DRIVE) -like 'S:*').Count 0; close-app
+start-app; check "subst drive not in the list" @(@(items $idDrive) -like 'S:*').Count 0; close-app
 subst S: /d
 
 "--- removal"

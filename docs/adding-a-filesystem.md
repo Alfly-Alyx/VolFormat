@@ -1,0 +1,130 @@
+# Adding a filesystem
+
+A driver adds its filesystem to VolFormat with two things:
+
+1. a **DLL** that exports the function `FormatVolume`
+2. a **registry key**, written by the installation program of the driver
+
+VolFormat needs no change, and it does not have to be installed first. The key
+does nothing until VolFormat is there.
+
+## 1. The DLL
+
+Copy these files into the project of the driver:
+
+| File | |
+|---|---|
+| `sdk/volfmt.h` | the interface, always needed |
+| `sdk/volume.c`, `sdk/volume.h` | optional: locks, dismounts and writes the volume. Link with `ntdll.lib`. |
+| `samples/samplefs.c`, `samples/samplefs.def` | a complete library to start from |
+
+There is one function to write:
+
+```c
+DWORD WINAPI FormatVolume(const VOLFMT_REQUEST *Request);
+```
+
+| Field of `Request` | |
+|---|---|
+| `Size` | `sizeof(VOLFMT_REQUEST)`. Refuse a smaller value; a larger one is a newer VolFormat with fields at the end. |
+| `Flags` | `VOLFMT_QUICK`: don't overwrite the free space. `VOLFMT_FORCE`: dismount even if files are open. |
+| `Volume` | NT path of the volume, `\??\X:` or `\Device\HarddiskVolume3`. For `NtCreateFile`, not for `CreateFile`. |
+| `FileSystem` | name of the registry key, so one DLL can create several filesystems |
+| `Label` | volume label, empty for none |
+| `BlockSize` | in bytes, 0 for the default |
+| `Progress`, `Context` | call `Request->Progress(Request->Context, Percent)` with 0 to 100. Stop when it returns `FALSE`. |
+
+It returns a Win32 error code. VolFormat explains these to the user:
+
+| Code | Meaning |
+|---|---|
+| `ERROR_SUCCESS` | the filesystem is on the disk |
+| `ERROR_ACCESS_DENIED` | The volume is in use, **nothing has been written**. VolFormat asks the user, and calls again with `VOLFMT_FORCE`. |
+| `ERROR_CANCELLED` | `Progress` has returned `FALSE` |
+| `ERROR_INVALID_PARAMETER` | the block size is not possible |
+| `ERROR_DISK_FULL` | the volume is too small |
+| `ERROR_NOT_SUPPORTED` | the volume is too large |
+| `ERROR_LABEL_TOO_LONG` | the label is too long |
+| `ERROR_INVALID_NAME` | the label has characters that can't be used |
+
+VolFormat shows the text of Windows for all other codes.
+
+### Rules
+
+- Lock the volume and dismount the old filesystem before the first write.
+  Otherwise it can write its cache on top of the new filesystem.
+  `VolumeAcquire` does this.
+- Remove the old signatures at both ends of the volume first, and write the new
+  superblock last. Then an interrupted format never looks like a valid
+  filesystem.
+- Test it on a volume that was FAT32 and exFAT before, like most USB sticks. The
+  drivers of Windows for them fail with `ERROR_NOT_READY` when a dismounted
+  volume is flushed. `VolumeFlush` opens the volume again in this case.
+- All offsets, lengths and buffers must be aligned to the sector size, which can
+  be 4096 bytes. `VolumeWrite` aligns the buffer.
+- Report `ERROR_ACCESS_DENIED` only when nothing has been written.
+- The function runs in a thread of its own, one format at a time. Don't show a
+  window.
+- VolFormat already refuses the volumes that Windows needs, and asks the user
+  for confirmation.
+- VolFormat runs as administrator. The DLL must be in a directory where only
+  administrators can write, like `Program Files`.
+- Build the DLL for the architecture of Windows: x64, ARM64 or x86. VolFormat is
+  installed with the same one.
+
+## 2. The registry key
+
+    HKEY_LOCAL_MACHINE\SOFTWARE\VolFormat\FileSystems\<name>
+
+`<name>` is what the list shows, up to 31 characters. NTFS, exFAT and FAT32 are
+taken. Add one key for each filesystem.
+
+| Value | Type | |
+|---|---|---|
+| `Library` | `REG_SZ` or `REG_EXPAND_SZ` | full path of the DLL, with the drive |
+| `BlockSizes` | `REG_SZ` | optional, the sizes to choose from: `1024 2048 4096`, 19 at most |
+| `LabelMax` | `REG_DWORD` | optional, longest label in characters, 32 if it is missing |
+
+In an NSIS installer:
+
+```nsis
+WriteRegStr   HKLM "Software\VolFormat\FileSystems\MyFS" "Library" "$INSTDIR\myfsfmt.dll"
+WriteRegStr   HKLM "Software\VolFormat\FileSystems\MyFS" "BlockSizes" "1024 2048 4096"
+WriteRegDWORD HKLM "Software\VolFormat\FileSystems\MyFS" "LabelMax" 16
+```
+
+The uninstaller deletes only its own key, and the parents if they are empty:
+
+```nsis
+DeleteRegKey HKLM "Software\VolFormat\FileSystems\MyFS"
+DeleteRegKey /ifempty HKLM "Software\VolFormat\FileSystems"
+DeleteRegKey /ifempty HKLM "Software\VolFormat"
+```
+
+A 32-bit installer on 64-bit Windows can use its own view of the registry
+(`WOW6432Node`), VolFormat reads both. The path in `Library` is used as it is, so
+it must be the one a 64-bit program sees: `C:\Windows\System32`, not `sysnative`.
+
+The driver does **not** add an entry to the right-click menu, VolFormat has one
+for all filesystems.
+
+### Without a new DLL
+
+If the driver already has a `U<name>.dll` in `System32` for `format X: /fs:<name>`
+(like `ubtrfs.dll` of WinBtrfs), leave out `Library`. VolFormat then uses the
+function in Windows that loads this DLL. The volume needs a drive letter for
+this, and it has not been tested yet.
+
+## 3. Test it
+
+1. Build `VolFormat.sln`, or take the installation program from the
+   [releases](../../../releases).
+2. Add the registry key. `samples/register.cmd` does it for the sample library.
+3. Create a virtual disk: "Disk Management", "Action", "Create VHD". Never test
+   on a real disk.
+4. Format it with VolFormat, then check the result with the tools of the
+   filesystem.
+
+`tests/windows.ps1` does the same automatically for ext2, ext3, ext4 and the
+sample. A complete example of a driver is Ext4Fsd: `Ext2Fmt/uext.c` has the
+function, and `Setup/ext2fsd.nsi` the registry keys.

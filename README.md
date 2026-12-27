@@ -1,0 +1,65 @@
+# VolFormat
+
+Formats a disk in Windows with any filesystem that is installed.
+
+The list in the format dialog of Windows is fixed, a filesystem driver can't
+add its own filesystem there. VolFormat is a separate program with an open list:
+
+- **NTFS, exFAT and FAT32** are included, with all their allocation unit sizes
+  and without the 32 GB limit for FAT32.
+- **Any filesystem driver** can add its filesystems. This takes a registry key
+  and a DLL with one function, see
+  [Adding a filesystem](docs/adding-a-filesystem.md).
+
+VolFormat does not contain a driver. ext2, ext3 and ext4 for example appear in
+the list when a driver that supports VolFormat is installed.
+
+## Use
+
+Right-click on a drive in the Explorer and select **Format (more file
+systems)...** In Windows 11 it is under "Show more options". There is also an
+entry in the start menu, and `VolFormat X:` starts it for a drive.
+
+**Formatting deletes everything on the volume.** VolFormat asks before it
+starts. It refuses the volume of Windows and the boot, EFI, reserved and
+recovery partitions.
+
+## Limits
+
+These are the limits of the filesystems, VolFormat adds none:
+
+| Filesystem | Allocation unit | Largest volume |
+|---|---|---|
+| NTFS | 512 bytes to 2 MB | 2^32 - 1 allocation units |
+| exFAT | 512 bytes to 32 MB | 2^32 - 11 allocation units |
+| FAT32 | 512 bytes to 64 KB | 2 TB, or 16 TB on disks with sectors of 4096 bytes |
+
+- FAT32 needs at least 65525 allocation units, this is about 33 MB.
+- NTFS and exFAT are created by Windows itself (`fmifs.dll`). Units over 64 KB
+  for NTFS need Windows 10 version 1709 or later.
+- NTFS and exFAT need a volume with a drive letter.
+
+## Compile
+
+Open `VolFormat.sln` in Visual Studio 2022, or run
+
+    msbuild VolFormat.sln /p:Configuration=Release /p:Platform=x64
+
+for `x86`, `x64` and `ARM64`. The files are created in `build`. Then run
+`makensis setup\volformat.nsi` (NSIS 3) for the installation program.
+
+| Directory | |
+|---|---|
+| `src` | the program, and FAT32 |
+| `sdk` | what a driver needs to add its filesystem |
+| `samples` | a small library to start from |
+| `setup` | the installation program |
+| `tests` | tests, they run on GitHub for every push |
+
+## License
+
+MIT, see [LICENSE](LICENSE). The files in `sdk` and `samples` can be copied into
+a driver with another license, including the GPL.
+
+The window is modelled on the one of fat32format by Ridgecrop Consultants. No
+code of it is used.

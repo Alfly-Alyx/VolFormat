@@ -1,0 +1,19 @@
+# a tag like v1.0 creates a release with the installation program
+name: release
+on: { push: { tags: [ 'v*' ] } }
+permissions: { contents: write }
+jobs:
+  release:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+      - shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          foreach ($p in 'x86', 'x64', 'ARM64') {
+            msbuild VolFormat.sln /m /v:m /p:Configuration=Release /p:Platform=$p; if ($LASTEXITCODE) { exit 1 } }
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 setup\volformat.nsi; if ($LASTEXITCODE) { exit 1 }
+          gh release create $env:GITHUB_REF_NAME setup\VolFormat-setup.exe --title "VolFormat $env:GITHUB_REF_NAME" --generate-notes
+          exit $LASTEXITCODE

@@ -7,7 +7,8 @@
 #define IDC_LABEL       1004
 #define IDC_QUICK       1005
 #define IDC_PROGRESS    1006
-#define IDC_STATUS      1007
+#define IDC_LOG         1007
+#define IDC_INFO        1008
 
 #ifndef IDC_STATIC
 #define IDC_STATIC      (-1)
