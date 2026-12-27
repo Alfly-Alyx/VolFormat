@@ -14,6 +14,7 @@
 #include <winioctl.h>
 #include <commctrl.h>
 #include <shlobj.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "../sdk/volume.h"
@@ -462,7 +463,7 @@ static void DiskModel(PWSTR Text, size_t Count)
     if (!DeviceIoControl(Target, IOCTL_STORAGE_QUERY_PROPERTY,
                          &Property, sizeof(Property), &Out, sizeof(Out),
                          &Bytes, NULL) ||
-        Bytes < FIELD_OFFSET(STORAGE_DEVICE_DESCRIPTOR, RawDeviceProperties)) {
+        Bytes < offsetof(STORAGE_DEVICE_DESCRIPTOR, RawDeviceProperties)) {
         return;
     }
 
