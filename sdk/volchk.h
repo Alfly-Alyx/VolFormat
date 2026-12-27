@@ -1,6 +1,6 @@
 /*
  * volchk.h: interface between uraw.dll and the libraries that check
- * filesystems for chkdsk.exe. DRAFT, see chkdsk/uraw.c.
+ * filesystems for chkdsk.exe, see docs/adding-a-filesystem.md.
  *
  * chkdsk only knows the filesystems of Microsoft and loads uraw.dll from the
  * system directory for all others. There can be only one file with this name,
