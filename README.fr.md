@@ -65,6 +65,14 @@ ensuite `makensis setup\volformat.nsi` (NSIS 3) pour créer l'installateur.
 | `setup` | l'installateur |
 | `tests` | les essais, lancés sur GitHub à chaque envoi de code |
 
+## Contribuer
+
+Ce projet est open source. Vous pouvez le reprendre, le modifier et le partager.
+Si possible, proposez vos changements ici, par une
+[issue](https://github.com/Alfly-Alyx/VolFormat/issues) ou une
+[pull request](https://github.com/Alfly-Alyx/VolFormat/pulls), pour que tout le
+monde en profite.
+
 ## Licence
 
 MIT, voir [LICENSE](LICENSE). Les fichiers de `sdk` et `samples` peuvent être

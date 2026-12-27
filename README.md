@@ -62,6 +62,14 @@ for `x86`, `x64` and `ARM64`. The files are created in `build`. Then run
 | `setup` | the installation program |
 | `tests` | tests, they run on GitHub for every push |
 
+## Contribute
+
+This project is open source. You can reuse it, modify it and share it. If
+possible, propose your changes here, with an
+[issue](https://github.com/Alfly-Alyx/VolFormat/issues) or a
+[pull request](https://github.com/Alfly-Alyx/VolFormat/pulls), so that everyone
+benefits from them.
+
 ## License
 
 MIT, see [LICENSE](LICENSE). The files in `sdk` and `samples` can be copied into
