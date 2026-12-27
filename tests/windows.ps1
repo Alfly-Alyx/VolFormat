@@ -189,9 +189,12 @@ foreach ($f in 'FAT32', 'exFAT') {
 foreach ($f in 'FAT32', 'NTFS') {
     pick $idFs $f; [void][UI]::SendMessageW([UI]::GetDlgItem((main), $idQuick), 0xF1, [IntPtr]0, [IntPtr]0)
     press (main) 1; for ($i = 0; $i -lt 50 -and !(box); $i++) { Start-Sleep -Milliseconds 100 }
-    press (box) 6; Start-Sleep 2; if ($f -eq 'FAT32') { shot running }; press (main) 2
+    press (box) 6; Start-Sleep 2; if ($f -eq 'FAT32') { shot running }
+    check "$f keeps the computer awake" ((powercfg /requests) -match 'VolFormat\.exe').Count 1
+    press (main) 2
     for ($i = 0; $i -lt 600; $i++) { Start-Sleep -Milliseconds 100; if ([UI]::IsWindowEnabled([UI]::GetDlgItem((main), 1))) { break } }
     check "cancel $f" ([UI]::Text([UI]::GetDlgItem((main), $idLog))) '*Cancelled. The*'
+    check "sleep is possible after $f" ((powercfg /requests) -match 'VolFormat\.exe').Count 0
 }
 close-app; drop "$w\big.vhdx"; Remove-Item "$w\big.vhdx"
 

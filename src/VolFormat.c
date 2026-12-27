@@ -550,6 +550,9 @@ static DWORD WINAPI FormatThread(LPVOID Parameter)
 
     UNREFERENCED_PARAMETER(Parameter);
 
+    /* a full format takes hours, the display can still be turned off */
+    SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
+
     if (FileSystem->Function) {
         rc = FileSystem->Function(&Request);
     } else if (FileSystem->Library[0]) {
@@ -563,6 +566,7 @@ static DWORD WINAPI FormatThread(LPVOID Parameter)
         VolumeSetType(Volume, FileSystem->Function ? 0x0C : 0x07);
     }
 
+    SetThreadExecutionState(ES_CONTINUOUS);
     PostMessageW(Dialog, WM_FORMAT_DONE, rc, 0);
 
     return 0;
