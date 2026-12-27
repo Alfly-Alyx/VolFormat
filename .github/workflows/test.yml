@@ -35,6 +35,9 @@ jobs:
       - name: test
         shell: pwsh
         run: ./tests/windows.ps1 -Setup $pwd\setup\VolFormat-setup.exe -Sample $pwd\build\Release\x64\samplefs.dll -Ext $pwd\build\Release\x64\uext.dll -Out $pwd\out
+      - name: test the installation of uraw.dll
+        shell: pwsh
+        run: ./tests/setup.ps1 -Setup $pwd\setup\VolFormat-setup.exe -Other $pwd\build\Release\x64\samplefs.dll -Ext $pwd\build\Release\x64\uext.dll
       - uses: actions/cache/save@v4
         with: { path: out, key: "disks-${{ github.run_id }}-${{ github.run_attempt }}", enableCrossOsArchive: true }
   # uraw.dll with the chkdsk of Windows and a stand-in for the drivers

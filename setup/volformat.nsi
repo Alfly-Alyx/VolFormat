@@ -4,17 +4,21 @@
 ; "makensis volformat.nsi". This creates VolFormat-setup.exe.
 ;
 ; "VolFormat-setup.exe /S" installs without a window. The exit code is 0 only
-; if everything is installed. Drivers can use this, see
-; docs/adding-a-filesystem.md.
+; if everything is installed, or a newer version already is. Drivers can use
+; this, see docs/adding-a-filesystem.md.
 
 Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
+!include "WordFunc.nsh"
+!include "FileFunc.nsh"
+!include "LogicLib.nsh"
 
 !define NAME        "VolFormat"
 !define VERSION     "1.0.1"
 !define BUILD       "..\build\Release"
 !define UNINSTALL   "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}"
+!define CHECKERS    "Software\VolFormat\Checkers"
 !define MENU        "Software\Classes\Drive\shell\${NAME}"
 
 Name "${NAME} ${VERSION}"
@@ -28,21 +32,199 @@ ShowInstDetails show
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+Var System      ; the system directory of Windows, seen from this 32-bit program
+
 ; The program must have the architecture of Windows, because it loads the
 ; libraries of the filesystem drivers.
 !macro Architecture un
 Function ${un}.onInit
     SetShellVarContext all
     StrCpy $INSTDIR "$PROGRAMFILES32\${NAME}"
+    StrCpy $System $SYSDIR
     ${If} ${RunningX64}
     ${OrIf} ${IsNativeARM64}
         SetRegView 64
         StrCpy $INSTDIR "$PROGRAMFILES64\${NAME}"
+        StrCpy $System "$WINDIR\sysnative"
     ${EndIf}
+    !if "${un}" == ""
+        Call CheckVersion
+    !endif
 FunctionEnd
 !macroend
+
+; A driver can have the address of an old version in its installation program.
+Function CheckVersion
+    ReadRegStr $0 HKLM "${UNINSTALL}" "DisplayVersion"
+    ${If} $0 != ""
+        ${VersionCompare} $0 "${VERSION}" $1
+        ${If} $1 = 1
+            MessageBox MB_OK|MB_ICONINFORMATION "${NAME} $0 is already installed, it is newer than this version." /SD IDOK
+            SetErrorLevel 0
+            Quit
+        ${EndIf}
+    ${EndIf}
+FunctionEnd
+
 !insertmacro Architecture ""
 !insertmacro Architecture "un"
+
+; uraw.dll is for chkdsk, see chkdsk/uraw.c. Windows has no file with this
+; name, but another program can have put one there. That one is never touched,
+; except the one of Ext4Fsd, which is a copy of its uext4.dll.
+
+!macro UrawFunctions un
+; $0: 1 if uraw.dll is the one of VolFormat
+Function ${un}IsOurUraw
+    StrCpy $0 0
+    System::Call 'version::GetFileVersionInfoSizeW(w "$System\uraw.dll", p 0) i .r1'
+    ${If} $1 > 0
+        System::Alloc $1
+        Pop $2
+        System::Call 'version::GetFileVersionInfoW(w "$System\uraw.dll", i 0, i r1, p r2) i .r3'
+        ${If} $3 <> 0
+            StrCpy $5 ""
+            StrCpy $6 ""
+            System::Call 'version::VerQueryValueW(p r2, w "\StringFileInfo\040904b0\ProductName", *p .r4, *i .r7) i .r3'
+            ${If} $3 <> 0
+                System::Call '*$4(&w32 .r5)'
+            ${EndIf}
+            System::Call 'version::VerQueryValueW(p r2, w "\StringFileInfo\040904b0\InternalName", *p .r4, *i .r7) i .r3'
+            ${If} $3 <> 0
+                System::Call '*$4(&w16 .r6)'
+            ${EndIf}
+            ${If} $5 == "${NAME}"
+            ${AndIf} $6 == "uraw"
+                StrCpy $0 1
+            ${EndIf}
+        ${EndIf}
+        System::Free $2
+    ${EndIf}
+FunctionEnd
+
+; Moves uraw.dll away. This is also possible while chkdsk uses it, it is then
+; deleted at the next start of Windows. The error flag is set if it is still
+; there.
+Function ${un}MoveUraw
+    Push $1
+    ClearErrors
+    GetTempFileName $1 $System
+    Delete $1
+    ClearErrors
+    Rename "$System\uraw.dll" $1
+    ${IfNot} ${Errors}
+        ; the path for the next start must be the real one
+        ${GetFileName} $1 $1
+        ${If} $System != $SYSDIR
+            ${DisableX64FSRedirection}
+        ${EndIf}
+        Delete /REBOOTOK "$SYSDIR\$1"
+        ${If} $System != $SYSDIR
+            ${EnableX64FSRedirection}
+        ${EndIf}
+        ClearErrors
+    ${EndIf}
+    Pop $1
+FunctionEnd
+!macroend
+!insertmacro UrawFunctions ""
+!insertmacro UrawFunctions "un."
+
+; $0: 1 if uraw.dll and uext4.dll have the same content
+Function IsUrawOfExt4Fsd
+    StrCpy $0 0
+    ClearErrors
+    FileOpen $1 "$System\uraw.dll" r
+    FileOpen $2 "$System\uext4.dll" r
+    ${IfNot} ${Errors}
+        FileSeek $1 0 END $3
+        FileSeek $2 0 END $4
+        ${If} $3 = $4
+            FileSeek $1 0
+            FileSeek $2 0
+            StrCpy $0 1
+            ${Do}
+                ClearErrors
+                FileReadByte $1 $5
+                ${If} ${Errors}
+                    ${ExitDo}
+                ${EndIf}
+                FileReadByte $2 $6
+                ${If} $5 != $6
+                    StrCpy $0 0
+                    ${ExitDo}
+                ${EndIf}
+            ${Loop}
+        ${EndIf}
+    ${EndIf}
+    FileClose $1
+    FileClose $2
+    ClearErrors
+FunctionEnd
+
+; $0: 1 if a driver has registered uext4.dll for the common uraw.dll. Without
+; that chkdsk would no longer work for ext2, ext3 and ext4.
+Function IsExt4Registered
+    StrCpy $0 0
+    StrCpy $1 0
+    ${Do}
+        EnumRegKey $2 HKLM "${CHECKERS}" $1
+        ${If} $2 == ""
+            ${ExitDo}
+        ${EndIf}
+        ReadRegStr $3 HKLM "${CHECKERS}\$2" "Library"
+        ExpandEnvStrings $3 $3
+        ReadRegStr $4 HKLM "${CHECKERS}\$2" "Signatures"
+        ${If} $3 == "$SYSDIR\uext4.dll"
+        ${AndIf} $4 != ""
+            StrCpy $0 1
+            ${ExitDo}
+        ${EndIf}
+        IntOp $1 $1 + 1
+    ${Loop}
+    ClearErrors
+FunctionEnd
+
+; The error flag is set if the file could not be written.
+Function InstallUraw
+    ${If} ${FileExists} "$System\uraw.dll"
+        Call IsOurUraw
+        ${If} $0 = 0
+            Call IsUrawOfExt4Fsd
+            ${If} $0 = 1
+                Call IsExt4Registered
+            ${EndIf}
+            ${If} $0 = 0
+                DetailPrint "uraw.dll belongs to another program and is not replaced."
+                ClearErrors
+                Return
+            ${EndIf}
+            WriteRegDWORD HKLM "${UNINSTALL}" "UrawOfExt4Fsd" 1
+        ${EndIf}
+    ${EndIf}
+
+    ; first complete under another name
+    ClearErrors
+    ${If} ${IsNativeARM64}
+        File "/oname=$System\uraw.new" "${BUILD}\ARM64\uraw.dll"
+    ${ElseIf} ${IsNativeAMD64}
+        File "/oname=$System\uraw.new" "${BUILD}\x64\uraw.dll"
+    ${Else}
+        File "/oname=$System\uraw.new" "${BUILD}\x86\uraw.dll"
+    ${EndIf}
+    ${IfNot} ${Errors}
+        ${If} ${FileExists} "$System\uraw.dll"
+            Call MoveUraw
+        ${EndIf}
+        ${IfNot} ${Errors}
+            Rename "$System\uraw.new" "$System\uraw.dll"
+        ${EndIf}
+    ${EndIf}
+    ${If} ${Errors}
+        Delete "$System\uraw.new"
+        SetErrors
+    ${EndIf}
+FunctionEnd
 
 Section
     ClearErrors
@@ -55,6 +237,9 @@ Section
         File "${BUILD}\x86\VolFormat.exe"
     ${EndIf}
     File /oname=LICENSE.txt "..\LICENSE"
+    ${IfNot} ${Errors}
+        Call InstallUraw
+    ${EndIf}
     ; for example when VolFormat is running
     ${If} ${Errors}
         SetErrorLevel 3
@@ -80,6 +265,19 @@ Section
 SectionEnd
 
 Section "Uninstall"
+    ${If} ${FileExists} "$System\uraw.dll"
+        Call un.IsOurUraw
+        ${If} $0 = 1
+            Call un.MoveUraw
+            ReadRegDWORD $0 HKLM "${UNINSTALL}" "UrawOfExt4Fsd"
+            ${If} $0 = 1
+            ${AndIf} ${FileExists} "$System\uext4.dll"
+            ${AndIfNot} ${FileExists} "$System\uraw.dll"
+                ; give Ext4Fsd back what the installation has replaced
+                CopyFiles /SILENT "$System\uext4.dll" "$System\uraw.dll"
+            ${EndIf}
+        ${EndIf}
+    ${EndIf}
     Delete "$SMPROGRAMS\${NAME}.lnk"
     Delete "$INSTDIR\VolFormat.exe"
     Delete "$INSTDIR\LICENSE.txt"
@@ -90,5 +288,6 @@ Section "Uninstall"
 
     ; the filesystems belong to their drivers, only delete empty keys
     DeleteRegKey /ifempty HKLM "Software\VolFormat\FileSystems"
+    DeleteRegKey /ifempty HKLM "${CHECKERS}"
     DeleteRegKey /ifempty HKLM "Software\VolFormat"
 SectionEnd

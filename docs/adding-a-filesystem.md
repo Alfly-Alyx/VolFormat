@@ -119,7 +119,7 @@ is missing. Everything it needs:
 | Address | `https://github.com/Alfly-Alyx/VolFormat/releases/download/v<version>/VolFormat-setup.exe` |
 | SHA-256 | same address with `.sha256` at the end |
 | Silent installation | `VolFormat-setup.exe /S`, as administrator |
-| Exit code | 0 if it is installed, 3 if the files could not be written, other values for other errors |
+| Exit code | 0 if it is installed or a newer version already was, 3 if the files could not be written, other values for other errors |
 
 - Use the address of one version, and write its SHA-256 **into the installation
   program of the driver**. Compare it before the file is started. A hash that is
