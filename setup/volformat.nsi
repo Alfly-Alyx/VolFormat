@@ -2,6 +2,10 @@
 ;
 ; First compile VolFormat.sln in Release for x86, x64 and ARM64, then run
 ; "makensis volformat.nsi". This creates VolFormat-setup.exe.
+;
+; "VolFormat-setup.exe /S" installs without a window. The exit code is 0 only
+; if everything is installed. Drivers can use this, see
+; docs/adding-a-filesystem.md.
 
 Unicode true
 !include "MUI2.nsh"
@@ -41,6 +45,7 @@ FunctionEnd
 !insertmacro Architecture "un"
 
 Section
+    ClearErrors
     SetOutPath $INSTDIR
     ${If} ${IsNativeARM64}
         File "${BUILD}\ARM64\VolFormat.exe"
@@ -50,6 +55,11 @@ Section
         File "${BUILD}\x86\VolFormat.exe"
     ${EndIf}
     File /oname=LICENSE.txt "..\LICENSE"
+    ; for example when VolFormat is running
+    ${If} ${Errors}
+        SetErrorLevel 3
+        Abort "The files could not be written."
+    ${EndIf}
     CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\VolFormat.exe"
 
     ; the entry in the right-click menu of the drives in the Explorer
@@ -61,6 +71,7 @@ Section
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     WriteRegStr HKLM "${UNINSTALL}" "DisplayName" "${NAME}"
     WriteRegStr HKLM "${UNINSTALL}" "DisplayVersion" "${VERSION}"
+    WriteRegStr HKLM "${UNINSTALL}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKLM "${UNINSTALL}" "DisplayIcon" "$INSTDIR\VolFormat.exe"
     WriteRegStr HKLM "${UNINSTALL}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
     WriteRegStr HKLM "${UNINSTALL}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'

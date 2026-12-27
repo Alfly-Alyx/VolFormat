@@ -108,6 +108,31 @@ it must be the one a 64-bit program sees: `C:\Windows\System32`, not `sysnative`
 The driver does **not** add an entry to the right-click menu, VolFormat has one
 for all filesystems.
 
+### Installing VolFormat together with the driver
+
+The installation program of a driver can download and install VolFormat when it
+is missing. Everything it needs:
+
+| | |
+|---|---|
+| Is it installed? | `DisplayVersion` in `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VolFormat` exists. Use the 64-bit view of the registry on 64-bit Windows. |
+| Address | `https://github.com/Alfly-Alyx/VolFormat/releases/download/v<version>/VolFormat-setup.exe` |
+| SHA-256 | same address with `.sha256` at the end |
+| Silent installation | `VolFormat-setup.exe /S`, as administrator |
+| Exit code | 0 if it is installed, 3 if the files could not be written, other values for other errors |
+
+- Use the address of one version, and write its SHA-256 **into the installation
+  program of the driver**. Compare it before the file is started. A hash that is
+  downloaded together with the file gives no protection, and the address
+  `releases/latest` can change to another file.
+- Download into a directory where only administrators can write, like the
+  installation directory of the driver. In `%TEMP%` another program could
+  replace the file after the check.
+- Install the driver also when this fails, for example without a connection.
+  VolFormat can be installed later, the registry keys of the driver are then
+  used.
+- Don't remove VolFormat when the driver is removed, other drivers can use it.
+
 ### Without a new DLL
 
 If the driver already has a `U<name>.dll` in `System32` for `format X: /fs:<name>`

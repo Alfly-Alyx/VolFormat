@@ -1,4 +1,4 @@
-# publishing a release adds the installation program to it
+# publishing a release adds the installation program and its SHA-256 to it
 name: release
 on: { release: { types: [ published ] } }
 permissions: { contents: write }
@@ -15,5 +15,8 @@ jobs:
           foreach ($p in 'x86', 'x64', 'ARM64') {
             msbuild VolFormat.sln /m /v:m /p:Configuration=Release /p:Platform=$p; if ($LASTEXITCODE) { exit 1 } }
           & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 setup\volformat.nsi; if ($LASTEXITCODE) { exit 1 }
-          gh release upload $env:GITHUB_REF_NAME setup\VolFormat-setup.exe --clobber
+          $f = 'VolFormat-setup.exe'
+          "$((Get-FileHash setup\$f -Algorithm SHA256).Hash.ToLower())  $f" | Set-Content "setup\$f.sha256"
+          # drivers know the hash of a version, so its files are never replaced
+          gh release upload $env:GITHUB_REF_NAME "setup\$f" "setup\$f.sha256"
           exit $LASTEXITCODE

@@ -118,8 +118,16 @@ function use($what, $l, $fs, $label, $cluster) {
 }
 
 "--- installation"
-Start-Process $Setup /S -Wait
+$uninstall = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VolFormat'
+check "not installed yet" (Test-Path $uninstall) False
+check "silent setup" (Start-Process $Setup /S -Wait -PassThru).ExitCode 0
 check "installed" (Test-Path $exe) True
+check "installed version" (Get-ItemProperty $uninstall).DisplayVersion '1.*'
+check "installed location" (Get-ItemProperty $uninstall).InstallLocation (Split-Path $exe)
+check "silent setup again" (Start-Process $Setup /S -Wait -PassThru).ExitCode 0
+$lock = [IO.File]::Open($exe, 'Open', 'Read', 'Read')
+check "silent setup, file in use" (Start-Process $Setup /S -Wait -PassThru).ExitCode 3
+$lock.Close()
 $key = 'HKLM:\SOFTWARE\VolFormat\FileSystems'
 function add($name, $dll, $sizes) {
     New-Item "$key\$name" -Force | Out-Null
