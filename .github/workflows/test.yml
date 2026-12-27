@@ -37,6 +37,37 @@ jobs:
         run: ./tests/windows.ps1 -Setup $pwd\setup\VolFormat-setup.exe -Sample $pwd\build\Release\x64\samplefs.dll -Ext $pwd\build\Release\x64\uext.dll -Out $pwd\out
       - uses: actions/cache/save@v4
         with: { path: out, key: "disks-${{ github.run_id }}-${{ github.run_attempt }}", enableCrossOsArchive: true }
+  # uraw.dll with the chkdsk of Windows and a stand-in for the drivers
+  chkdsk:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+      - name: build
+        shell: pwsh
+        run: |
+          foreach ($p in 'x86', 'x64') { msbuild VolFormat.sln /m /v:m /p:Configuration=Release /p:Platform=$p; if ($LASTEXITCODE) { exit 1 } }
+      - name: build the tests
+        shell: cmd
+        run: |
+          for /f "delims=" %%i in ('"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath') do set VS=%%i
+          mkdir t\x64 t\x86
+          for %%a in (x64 x86) do (
+            setlocal
+            call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" %%a || exit /b 1
+            cl /nologo /MT /W3 /D_CRT_SECURE_NO_WARNINGS /LD /Fot\%%a\ /Fet\%%a\checker.dll tests\checker.c || exit /b 1
+            cl /nologo /MT /W3 /D_CRT_SECURE_NO_WARNINGS /Fot\%%a\ /Fet\%%a\uraw_test.exe tests\uraw_test.c chkdsk\signature.c advapi32.lib || exit /b 1
+            endlocal
+          )
+      - name: test with files
+        shell: pwsh
+        run: |
+          foreach ($p in 'x64', 'x86') { mkdir run-$p | Out-Null; Push-Location run-$p
+            & ..\t\$p\uraw_test.exe ..\build\Release\$p\uraw.dll ..\t\$p\checker.dll; if ($LASTEXITCODE) { exit 1 }; Pop-Location }
+      - name: test with chkdsk
+        shell: pwsh
+        run: ./tests/chkdsk.ps1 -Build $pwd\build\Release -Tools $pwd\t\x64
   verify:
     needs: windows
     runs-on: ubuntu-latest
