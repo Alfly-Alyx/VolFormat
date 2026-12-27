@@ -35,6 +35,8 @@ réservées et de récupération.
 
 ## Limites
 
+### Tailles
+
 Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
 
 | Système de fichiers | Unité d'allocation | Volume maximal |
@@ -46,7 +48,54 @@ Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
 - Le FAT32 demande au moins 65525 unités d'allocation, soit environ 33 Mo.
 - NTFS et exFAT sont créés par Windows lui-même (`fmifs.dll`). Pour NTFS, les
   unités de plus de 64 Ko demandent Windows 10 version 1709 ou plus récent.
-- NTFS et exFAT demandent un volume qui a une lettre.
+
+### Ce que VolFormat ne fait pas
+
+- Il formate des volumes existants. Il ne crée, ne supprime et ne redimensionne
+  pas de partition : un disque neuf doit d'abord en recevoir une (« Gestion des
+  disques » de Windows).
+- Il ne vérifie, ne répare et ne convertit pas un système de fichiers, et ne peut
+  pas annuler un formatage terminé. Un formatage interrompu laisse un volume à
+  reformater.
+- FAT12, FAT16 et UDF ne sont pas inclus.
+- La liste ne montre que les disques locaux qui ont une lettre : pas de lecteur
+  réseau, de CD, de DVD ni de lettre créée par `subst`. Un volume sans lettre
+  peut être indiqué par `VolFormat \Device\HarddiskVolume3`, mais pas pour NTFS
+  et exFAT, que Windows ne formate que par leur lettre.
+- Le système de fichiers et ses options se choisissent seulement dans la fenêtre,
+  pas en ligne de commande. La fenêtre est uniquement en anglais.
+- Il demande les droits d'administrateur.
+- « Quick Format » n'efface pas les anciens fichiers, qui restent récupérables.
+  Le formatage complet en FAT32 réécrit tout le volume, mais ne recherche pas les
+  secteurs défectueux.
+- Windows Server 2025 et Windows 11 refusent le formatage complet d'un volume à
+  allocation dynamique (« thinly provisioned »), comme un disque virtuel VHDX.
+  Ce refus vient de Windows, sa commande `format` fait de même. Il faut alors
+  utiliser « Quick Format ».
+- Pendant un formatage, la veille automatique est bloquée, mais pas celle que
+  l'utilisateur lance ou que déclenche la fermeture du capot.
+- Si le disque a été échangé après la confirmation, VolFormat refuse de le
+  formater. Pour NTFS et exFAT, un très court instant n'est pas couvert, entre ce
+  contrôle et le début de la fonction de Windows.
+
+**La version 1.0.1**, celle qui est publiée, n'a pas ces deux dernières
+protections : elle ne revérifie pas le disque après la confirmation, et
+l'ordinateur peut se mettre en veille pendant un formatage. Les deux sont
+corrigés dans le code source, mais pas encore publiés.
+
+### Ce qui n'a pas été testé
+
+Les essais automatiques tournent sous Windows Server 2022 (x64) avec des disques
+virtuels. Ils ne couvrent pas :
+
+- Windows 10, Windows 11 et les autres versions de Windows Server
+- les vrais disques, les clés USB et les lecteurs de cartes
+- les versions x86 et ARM64, qui sont seulement compilées
+- sous Windows, les disques avec des secteurs de 4096 octets, et un formatage
+  complet mené jusqu'au bout. Pour le FAT32, les deux sont testés sous Linux avec
+  des fichiers image.
+
+L'installateur n'est pas signé, Windows peut afficher un avertissement.
 
 ## Compiler
 

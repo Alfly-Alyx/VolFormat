@@ -32,6 +32,8 @@ recovery partitions.
 
 ## Limits
 
+### Sizes
+
 These are the limits of the filesystems, VolFormat adds none:
 
 | Filesystem | Allocation unit | Largest volume |
@@ -43,7 +45,49 @@ These are the limits of the filesystems, VolFormat adds none:
 - FAT32 needs at least 65525 allocation units, this is about 33 MB.
 - NTFS and exFAT are created by Windows itself (`fmifs.dll`). Units over 64 KB
   for NTFS need Windows 10 version 1709 or later.
-- NTFS and exFAT need a volume with a drive letter.
+
+### What VolFormat does not do
+
+- It formats existing volumes. It does not create, delete or resize partitions,
+  a new disk needs a partition first ("Disk Management" in Windows).
+- It does not check, repair or convert a filesystem, and it can't undo a format.
+  A cancelled format leaves a volume that must be formatted again.
+- FAT12, FAT16 and UDF are not included.
+- The list only has local disks with a drive letter: no network drives, CDs,
+  DVDs or letters made with `subst`. A volume without a letter can be given as
+  `VolFormat \Device\HarddiskVolume3`, but not for NTFS and exFAT, because
+  Windows only formats them by letter.
+- The filesystem and its options can only be selected in the window, not on the
+  command line. The window is in English only.
+- It needs administrator rights.
+- "Quick Format" does not erase the old files, they can be recovered. The full
+  format of FAT32 overwrites the volume, but does not look for bad sectors.
+- Windows Server 2025 and Windows 11 refuse the full format of a thinly
+  provisioned volume, like a VHDX virtual disk. This comes from Windows, its
+  `format` command does the same. Use "Quick Format" there.
+- During a format, automatic sleep is blocked, but not sleep that the user
+  starts or that closing the lid starts.
+- If the drive was exchanged after the confirmation, VolFormat refuses to format
+  it. For NTFS and exFAT a very short moment is not covered, between this check
+  and the start of the function in Windows.
+
+**Version 1.0.1**, the published one, does not have the last two protections: it
+does not check the drive again after the confirmation, and the computer can go
+to sleep during a format. Both are corrected in the source code, but not
+released yet.
+
+### What has not been tested
+
+The automatic tests run on Windows Server 2022 (x64) with virtual disks. They
+don't cover:
+
+- Windows 10, Windows 11 and other versions of Windows Server
+- real disks, USB sticks and card readers
+- the x86 and ARM64 versions, they are only compiled
+- in Windows, disks with sectors of 4096 bytes, and a full format until its end.
+  For FAT32, both are tested on Linux with image files.
+
+The installation program is not signed, Windows can show a warning.
 
 ## Compile
 
