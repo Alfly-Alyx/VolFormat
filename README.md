@@ -1,5 +1,7 @@
 # VolFormat
 
+[Français](README.fr.md)
+
 Formats a disk in Windows with any filesystem that is installed.
 
 The list in the format dialog of Windows is fixed, a filesystem driver can't

@@ -1,0 +1,70 @@
+# VolFormat
+
+[English](README.md)
+
+Formate un disque sous Windows avec n'importe quel système de fichiers installé.
+
+La liste de la fenêtre de formatage de Windows est figée : un driver ne peut pas
+y ajouter son système de fichiers. VolFormat est un programme séparé, dont la
+liste est ouverte :
+
+- **NTFS, exFAT et FAT32** sont inclus, avec toutes leurs tailles d'unité
+  d'allocation et sans la limite de 32 Go pour le FAT32.
+- **Tout driver de système de fichiers** peut ajouter les siens. Il lui faut une
+  clé de registre et une DLL avec une seule fonction, voir
+  [Adding a filesystem](docs/adding-a-filesystem.md) (en anglais).
+
+VolFormat ne contient pas de driver. Par exemple, ext2, ext3 et ext4
+apparaissent dans la liste quand un driver compatible avec VolFormat est
+installé.
+
+## Utilisation
+
+Clic droit sur un disque dans l'Explorateur, puis **Format (more file
+systems)...** Sous Windows 11, l'entrée est dans « Afficher plus d'options ». Il
+y a aussi une entrée dans le menu Démarrer, et `VolFormat X:` l'ouvre pour un
+disque.
+
+**Le formatage efface tout le volume.** VolFormat demande confirmation avant de
+commencer. Il refuse le volume de Windows et les partitions de démarrage, EFI,
+réservées et de récupération.
+
+## Limites
+
+Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
+
+| Système de fichiers | Unité d'allocation | Volume maximal |
+|---|---|---|
+| NTFS | 512 octets à 2 Mo | 2^32 - 1 unités d'allocation |
+| exFAT | 512 octets à 32 Mo | 2^32 - 11 unités d'allocation |
+| FAT32 | 512 octets à 64 Ko | 2 To, ou 16 To avec des secteurs de 4096 octets |
+
+- Le FAT32 demande au moins 65525 unités d'allocation, soit environ 33 Mo.
+- NTFS et exFAT sont créés par Windows lui-même (`fmifs.dll`). Pour NTFS, les
+  unités de plus de 64 Ko demandent Windows 10 version 1709 ou plus récent.
+- NTFS et exFAT demandent un volume qui a une lettre.
+
+## Compiler
+
+Ouvrir `VolFormat.sln` dans Visual Studio 2022, ou lancer
+
+    msbuild VolFormat.sln /p:Configuration=Release /p:Platform=x64
+
+pour `x86`, `x64` et `ARM64`. Les fichiers sont créés dans `build`. Lancer
+ensuite `makensis setup\volformat.nsi` (NSIS 3) pour créer l'installateur.
+
+| Dossier | |
+|---|---|
+| `src` | le programme, et le FAT32 |
+| `sdk` | ce qu'il faut à un driver pour ajouter son système de fichiers |
+| `samples` | une petite bibliothèque comme point de départ |
+| `setup` | l'installateur |
+| `tests` | les essais, lancés sur GitHub à chaque envoi de code |
+
+## Licence
+
+MIT, voir [LICENSE](LICENSE). Les fichiers de `sdk` et `samples` peuvent être
+copiés dans un driver sous une autre licence, y compris la GPL.
+
+La fenêtre est inspirée de celle de fat32format, de Ridgecrop Consultants. Aucun
+code n'en est repris.
