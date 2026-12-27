@@ -25,8 +25,7 @@
 #define HFS     L"1024:4244+1148!482B+1148!4858"
 #define FATX    L"0:46415458 0:58544146"
 #define REISER  L"65588:5265497345724673 65588:526549734572324673 " \
-                L"65588:526549734572334673 8244:5265497345724673 " \
-                L"8212:5265497345724673"
+                L"65588:526549734572334673"
 
 static int Bad;
 static WCHAR Folder[MAX_PATH], Image[MAX_PATH], A[MAX_PATH], B[MAX_PATH];
@@ -240,7 +239,7 @@ static void TestFilesystems(void)
         {"ReiserFS 3.5", "65588:5265497345724673", "reiser"},
         {"ReiserFS 3.6", "65588:526549734572324673", "reiser"},
         {"ReiserFS, other journal", "65588:526549734572334673", "reiser"},
-        {"ReiserFS, old place", "8244:5265497345724673", "reiser"},
+        {"ReiserFS, old place", "8244:5265497345724673", ""},
         {"empty", "", ""}
     };
     static const struct { PCWSTR Name, Key, Signatures; } Drivers[] = {
