@@ -11,7 +11,7 @@ CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "VolFormat.manifest"
 /* the same layout as fat32format, with a list of filesystems */
 IDD_MAIN DIALOGEX 0, 0, 200, 250
 STYLE DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
-CAPTION "Format"
+CAPTION "VolFormat"
 FONT 8, "MS Shell Dlg"
 BEGIN
     LTEXT           "&Drive",IDC_STATIC,6,7,188,8
@@ -48,9 +48,10 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "FileDescription", "Volume format utility"
+            VALUE "FileDescription", "VolFormat"
             VALUE "FileVersion", "1.0"
             VALUE "InternalName", "VolFormat"
+            VALUE "OriginalFilename", "VolFormat.exe"
             VALUE "ProductName", "VolFormat"
             VALUE "ProductVersion", "1.0"
         END

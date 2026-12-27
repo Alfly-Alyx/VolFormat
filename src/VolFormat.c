@@ -574,7 +574,7 @@ static DWORD WINAPI FormatThread(LPVOID Parameter)
 
 static int Message(UINT Type, PCWSTR Text)
 {
-    return MessageBoxW(Dialog, Text, L"Format", Type);
+    return MessageBoxW(Dialog, Text, L"VolFormat", Type);
 }
 
 static void EnableControls(BOOL Enable)

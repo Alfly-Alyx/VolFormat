@@ -122,6 +122,7 @@ $uninstall = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VolForma
 check "not installed yet" (Test-Path $uninstall) False
 check "silent setup" (Start-Process $Setup /S -Wait -PassThru).ExitCode 0
 check "installed" (Test-Path $exe) True
+check "program name" (Get-Item $exe).VersionInfo.FileDescription VolFormat
 check "installed version" (Get-ItemProperty $uninstall).DisplayVersion '1.*'
 check "installed location" (Get-ItemProperty $uninstall).InstallLocation (Split-Path $exe)
 check "silent setup again" (Start-Process $Setup /S -Wait -PassThru).ExitCode 0
@@ -146,6 +147,7 @@ check "right-click menu" $verb.Name 'Format (more file systems)...'
 $verb.DoIt(); Start-Sleep 3
 $script:app = Get-Process VolFormat -ErrorAction SilentlyContinue | select -First 1
 check "started from the menu" ($null -ne $app) True
+check "window title" ([UI]::Text((main))) VolFormat
 check "drive from the menu" (current $idDrive) 'X:*'
 check "file systems" ((items $idFs) -join ' ') 'NTFS exFAT FAT32 ext2 ext3 ext4 SampleFS'
 check "no system drive" @(@(items $idDrive) -like 'C:*').Count 0
