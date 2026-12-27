@@ -152,7 +152,7 @@ check "drive from the menu" (current $idDrive) 'X:*'
 check "file systems" ((items $idFs) -join ' ') 'NTFS exFAT FAT32 ext2 ext3 ext4 SampleFS'
 check "no system drive" @(@(items $idDrive) -like 'C:*').Count 0
 [void][UI]::SetForegroundWindow((main)); Start-Sleep 1; shot window
-check "answer no" (run FAT32 0 X @(7)) 'ALL DATA*'
+check "answer no" (run FAT32 0 X @(7)) 'ALL DATA*X: * Msft Virtual Disk Format it as FAT32?'
 check "FAT32" (run FAT32 0 'big disk') '*Format complete.'
 use FAT32 X FAT32 'BIG DISK' 32768
 check "FAT32 size" ([math]::Round((Get-Volume X).Size / 1GB)) 100

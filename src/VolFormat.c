@@ -419,6 +419,61 @@ static void ForgetVolume(void)
     }
 }
 
+/* appends a text of the device to Text, without the spaces around it */
+static void AddDeviceText(PWSTR Text, size_t Count, const BYTE *Data,
+                          DWORD Size, DWORD Offset)
+{
+    size_t Length = wcslen(Text), Start;
+
+    if (Offset == 0) {
+        return;
+    }
+    if (Length && Length + 1 < Count) {
+        Text[Length++] = L' ';
+    }
+    Start = Length;
+    for (; Offset < Size && Data[Offset] && Length + 1 < Count; Offset++) {
+        if (Data[Offset] > ' ' && Data[Offset] < 0x7F) {
+            Text[Length++] = Data[Offset];
+        } else if (Length > Start && Text[Length - 1] != L' ') {
+            Text[Length++] = L' ';
+        }
+    }
+    while (Length && Text[Length - 1] == L' ') {
+        Length--;
+    }
+    Text[Length] = 0;
+}
+
+/* like "Samsung SSD 870 EVO", empty if the disk of Target doesn't tell it */
+static void DiskModel(PWSTR Text, size_t Count)
+{
+    STORAGE_PROPERTY_QUERY  Property;
+    union {
+        STORAGE_DEVICE_DESCRIPTOR Device;
+        BYTE Data[1024];
+    } Out;
+    DWORD Bytes;
+
+    Text[0] = 0;
+    memset(&Property, 0, sizeof(Property));
+    Property.PropertyId = StorageDeviceProperty;
+    Property.QueryType = PropertyStandardQuery;
+    if (!DeviceIoControl(Target, IOCTL_STORAGE_QUERY_PROPERTY,
+                         &Property, sizeof(Property), &Out, sizeof(Out),
+                         &Bytes, NULL) ||
+        Bytes < FIELD_OFFSET(STORAGE_DEVICE_DESCRIPTOR, RawDeviceProperties)) {
+        return;
+    }
+
+    AddDeviceText(Text, Count, Out.Data, Bytes, Out.Device.VendorIdOffset);
+    /* the type of the connection, not a manufacturer */
+    if (lstrcmpiW(Text, L"ATA") == 0 || lstrcmpiW(Text, L"NVMe") == 0) {
+        Text[0] = 0;
+    }
+    AddDeviceText(Text, Count, Out.Data, Bytes, Out.Device.ProductIdOffset);
+}
+
 /* sets Volume and VolumeLetter */
 static BOOL RememberVolume(WCHAR Letter)
 {
@@ -826,6 +881,7 @@ static void StartFormat(void)
 static void OnStart(void)
 {
     WCHAR   Info[160], Name[MAX_PATH], Drive[MAX_PATH], Text[768];
+    WCHAR   Model[128];
     HWND    Blocks = GetDlgItem(Dialog, IDC_BLOCK);
     WCHAR   Letter = SelectedLetter();
     int     Index;
@@ -855,10 +911,12 @@ static void OnStart(void)
 
     /* describe it again, the media could have been changed */
     DescribeVolume(Letter, Name, Info, ARRAYSIZE(Info));
+    DiskModel(Model, ARRAYSIZE(Model));
     lstrcpynW(Drive, Letter ? Name + 4 : Name, ARRAYSIZE(Drive));
     swprintf(Text, ARRAYSIZE(Text),
-             L"ALL DATA on this volume will be lost:\n\n%ls  %ls\n\n"
-             L"Format it as %ls?", Drive, Info, FileSystem->Name);
+             L"ALL DATA on this volume will be lost:\n\n%ls  %ls%ls%ls\n\n"
+             L"Format it as %ls?", Drive, Info, Model[0] ? L"\n" : L"", Model,
+             FileSystem->Name);
     if (Message(MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2, Text) != IDYES) {
         ForgetVolume();
         return;
