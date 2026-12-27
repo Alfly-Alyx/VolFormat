@@ -20,6 +20,7 @@ Unicode true
 !define UNINSTALL   "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}"
 !define CHECKERS    "Software\VolFormat\Checkers"
 !define EXT4KEY     "ext2/ext3/ext4"
+!define EXT4SIGNATURES "1080:53EF+1100:00000000 1080:53EF+1100:01000000"
 !define MENU        "Software\Classes\Drive\shell\${NAME}"
 
 Name "${NAME} ${VERSION}"
@@ -184,7 +185,7 @@ Function RegisterExt4Fsd
         IntOp $1 $1 + 1
     ${Loop}
     ClearErrors
-    WriteRegStr HKLM "${CHECKERS}\${EXT4KEY}" "Signatures" "1080:53EF+1100:00000000 1080:53EF+1100:01000000"
+    WriteRegStr HKLM "${CHECKERS}\${EXT4KEY}" "Signatures" "${EXT4SIGNATURES}"
     WriteRegStr HKLM "${CHECKERS}\${EXT4KEY}" "Library" "$SYSDIR\uext4.dll"
     WriteRegDWORD HKLM "${UNINSTALL}" "Ext4Key" 1
 FunctionEnd
@@ -277,6 +278,39 @@ Section
     WriteRegDWORD HKLM "${UNINSTALL}" "NoRepair" 1
 SectionEnd
 
+; Deletes the key $0 in HKLM if there is nothing in it. "DeleteRegKey /ifempty"
+; only looks for keys, and would also delete one that still has values.
+Function un.DeleteEmptyKey
+    EnumRegKey $1 HKLM $0 0
+    ${If} $1 == ""
+        ; the default value has an empty name too, so look at the error flag
+        ClearErrors
+        EnumRegValue $1 HKLM $0 0
+        ${If} ${Errors}
+            DeleteRegKey HKLM $0
+        ${EndIf}
+    ${EndIf}
+    ClearErrors
+FunctionEnd
+
+; Removes what RegisterExt4Fsd has written. The key can also have the settings
+; for the optimization of ext2, ext3 and ext4, these need the signatures.
+Function un.UnregisterExt4Fsd
+    ReadRegStr $1 HKLM "${CHECKERS}\${EXT4KEY}" "Library"
+    ExpandEnvStrings $1 $1
+    ${If} $1 == "$SYSDIR\uext4.dll"
+        DeleteRegValue HKLM "${CHECKERS}\${EXT4KEY}" "Library"
+        ReadRegStr $1 HKLM "${CHECKERS}\${EXT4KEY}" "OptimizeProgram"
+        ReadRegStr $2 HKLM "${CHECKERS}\${EXT4KEY}" "Signatures"
+        ${If} $1 == ""
+        ${AndIf} $2 == "${EXT4SIGNATURES}"
+            DeleteRegValue HKLM "${CHECKERS}\${EXT4KEY}" "Signatures"
+        ${EndIf}
+    ${EndIf}
+    StrCpy $0 "${CHECKERS}\${EXT4KEY}"
+    Call un.DeleteEmptyKey
+FunctionEnd
+
 Section "Uninstall"
     ${If} ${FileExists} "$System\uraw.dll"
         Call un.IsOurUraw
@@ -298,13 +332,16 @@ Section "Uninstall"
     ReadRegDWORD $0 HKLM "${UNINSTALL}" "Ext4Key"
     ${If} $0 = 1
     ${AndIfNot} ${FileExists} "$System\uext4.dll"
-        DeleteRegKey HKLM "${CHECKERS}\${EXT4KEY}"
+        Call un.UnregisterExt4Fsd
     ${EndIf}
     DeleteRegKey HKLM "${MENU}"
     DeleteRegKey HKLM "${UNINSTALL}"
 
     ; the filesystems belong to their drivers, only delete empty keys
-    DeleteRegKey /ifempty HKLM "Software\VolFormat\FileSystems"
-    DeleteRegKey /ifempty HKLM "${CHECKERS}"
-    DeleteRegKey /ifempty HKLM "Software\VolFormat"
+    StrCpy $0 "Software\VolFormat\FileSystems"
+    Call un.DeleteEmptyKey
+    StrCpy $0 "${CHECKERS}"
+    Call un.DeleteEmptyKey
+    StrCpy $0 "Software\VolFormat"
+    Call un.DeleteEmptyKey
 SectionEnd

@@ -80,6 +80,32 @@ remove
 check "Ext4Fsd is gone" (hash $uraw) none
 check "key is gone" ("$(library)" -in '', 'none') True
 
+"--- other values are kept, the driver is removed first"
+function ext-key($sub = 'Checkers\ext2/ext3/ext4') { [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey("SOFTWARE\VolFormat\$sub") }
+function names($sub = 'Checkers\ext2/ext3/ext4') {
+    $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey("SOFTWARE\VolFormat\$sub")
+    if ($k) { ($k.GetValueNames() | sort) -join ' '; $k.Close() } else { 'no key' }
+}
+foreach ($c in @('OptimizeProgram', 'OptimizeProgram Signatures'), @('Other', 'Other'), @('', '')) {
+    Copy-Item $Ext "$sys\uext4.dll"; Copy-Item $Other "$sys\e2fsck.exe"
+    check "setup" (install) 0
+    check "values" (names) 'Library Signatures'
+    $k = ext-key; $k.SetValue($c[0], 'C:\x.exe'); $k.Close()
+    Remove-Item "$sys\uext4.dll", "$sys\e2fsck.exe"
+    remove
+    check "value '$($c[0])' is kept" "'$(names)'" "'$($c[1])'"
+    [Microsoft.Win32.Registry]::LocalMachine.DeleteSubKeyTree('SOFTWARE\VolFormat')
+}
+check "setup" (install) 0
+foreach ($n in 'FileSystems', 'Checkers', '') { $k = ext-key $n; $k.SetValue('Other', 'x'); $k.Close() }
+remove
+foreach ($n in 'FileSystems', 'Checkers', '') { check "value in '$n' is kept" (names $n) Other }
+[Microsoft.Win32.Registry]::LocalMachine.DeleteSubKeyTree('SOFTWARE\VolFormat')
+check "setup" (install) 0
+foreach ($n in 'FileSystems', 'Checkers') { (ext-key $n).Close() }
+remove
+check "empty keys are deleted" (names '') 'no key'
+
 "--- key of the driver itself"
 New-Item "$key\ext" -Force | Out-Null; Set-ItemProperty "$key\ext" Library "$sys\uext4.dll"
 Copy-Item $Ext "$sys\uext4.dll"; Copy-Item $Other "$sys\e2fsck.exe"
