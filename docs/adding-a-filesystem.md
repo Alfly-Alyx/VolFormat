@@ -119,7 +119,7 @@ is missing. Everything it needs:
 | Address | `https://github.com/Alfly-Alyx/VolFormat/releases/download/v<version>/VolFormat-setup.exe` |
 | SHA-256 | same address with `.sha256` at the end |
 | Silent installation | `VolFormat-setup.exe /S`, as administrator |
-| Exit code | 0 if it is installed, 3 if the files could not be written, other values for other errors |
+| Exit code | 0 if it is installed or a newer version already was, 3 if the files could not be written, other values for other errors |
 
 - Use the address of one version, and write its SHA-256 **into the installation
   program of the driver**. Compare it before the file is started. A hash that is
@@ -140,7 +140,70 @@ If the driver already has a `U<name>.dll` in `System32` for `format X: /fs:<name
 function in Windows that loads this DLL. The volume needs a drive letter for
 this, and it has not been tested yet.
 
-## 3. Test it
+## 3. Checking with chkdsk
+
+Optional, and only with a version of VolFormat after 1.0.1. `chkdsk X:` of
+Windows then also works for the filesystem of the driver. VolFormat has no
+button for this.
+
+chkdsk loads `uraw.dll` from the system directory for every filesystem that is
+not from Microsoft. VolFormat installs this file. It recognizes the filesystem
+and calls the DLL of its driver. A driver must **not** install, replace or
+delete `uraw.dll` itself.
+
+    HKEY_LOCAL_MACHINE\SOFTWARE\VolFormat\Checkers\<name>
+
+| Value | Type | |
+|---|---|---|
+| `Library` | `REG_SZ` or `REG_EXPAND_SZ` | full path of a DLL that exports `ChkdskEx`, with the drive. It can be the same DLL as for the format. |
+| `Signatures` | `REG_SZ` | how to recognize the volume |
+
+One key for each DLL is enough. `<name>` has up to 31 characters and is shown to
+the user when something is wrong. The rules for the registry are the same as in
+part 2.
+
+`Signatures` has one or more alternatives with spaces in between. Each one has
+conditions with a `+` in between, all must be true:
+
+| Condition | |
+|---|---|
+| `1024:4244` | the volume has the bytes 42 44 at position 1024 |
+| `1148!482B` | the volume does not have the bytes 48 2B at position 1148 |
+
+The position is decimal, in the first MB of the volume. Each alternative needs 4
+bytes or more, and one condition with `:`. A key with a mistake is ignored.
+Nothing is checked if the libraries of two drivers fit.
+
+The function is described in `sdk/volchk.h`:
+
+```c
+BOOL WINAPI ChkdskEx(PVOLCHK_STRING Volume, PVOID Message, BOOLEAN Fix,
+                     PVOLCHK_OPTIONS Options, PULONG ExitStatus);
+```
+
+| Result | `*ExitStatus` | Returns |
+|---|---|---|
+| no errors | 0 | `TRUE` |
+| all errors corrected | 1 | `TRUE` |
+| only harmless errors, not corrected | 2 | `TRUE` |
+| checked, errors are left | 3 | `TRUE` |
+| not checked | 3 | `FALSE`, and `SetLastError` |
+| not this filesystem, nothing written | 3 | `FALSE`, and `ERROR_UNRECOGNIZED_VOLUME` |
+
+- Look at the superblock again, the signature only selects the DLL.
+- Write only if `Fix` is set, whatever is in `Options->Flags`: 0x1 for `/v`, 0x6
+  for `/r`, 0x100 for `/x`, 0x4000 for `/spotfix`.
+- Lock the volume before the first write. If it is in use, write nothing, and
+  dismount it only with `/x`. chkdsk itself doesn't look if it is in use.
+- Always set `*ExitStatus`, chkdsk looks at nothing else.
+- Write the text to `STD_OUTPUT_HANDLE`. `Message` is an internal object of
+  chkdsk.
+- `Volume->String` is an NT path. It can also be a shadow copy.
+
+This interface is not documented by Microsoft. It has been tested on Windows
+Server 2022 only.
+
+## 4. Test it
 
 1. Build `VolFormat.sln`, or take the installation program from the
    [releases](../../../releases).

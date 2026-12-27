@@ -5,6 +5,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "VolFormat", "src\VolFormat.
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "samplefs", "samples\samplefs.vcxproj", "{4B1C7D52-0E6A-4F3B-9D27-61A8C35E90F4}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "uraw", "chkdsk\uraw.vcxproj", "{C3E80A16-5D94-4B7E-8F21-7A06D9B3E45C}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x86 = Debug|x86
@@ -39,5 +41,17 @@ Global
 		{4B1C7D52-0E6A-4F3B-9D27-61A8C35E90F4}.Release|x64.Build.0 = Release|x64
 		{4B1C7D52-0E6A-4F3B-9D27-61A8C35E90F4}.Release|ARM64.ActiveCfg = Release|ARM64
 		{4B1C7D52-0E6A-4F3B-9D27-61A8C35E90F4}.Release|ARM64.Build.0 = Release|ARM64
+		{C3E80A16-5D94-4B7E-8F21-7A06D9B3E45C}.Debug|x86.ActiveCfg = Debug|Win32
+		{C3E80A16-5D94-4B7E-8F21-7A06D9B3E45C}.Debug|x86.Build.0 = Debug|Win32
+		{C3E80A16-5D94-4B7E-8F21-7A06D9B3E45C}.Debug|x64.ActiveCfg = Debug|x64
+		{C3E80A16-5D94-4B7E-8F21-7A06D9B3E45C}.Debug|x64.Build.0 = Debug|x64
+		{C3E80A16-5D94-4B7E-8F21-7A06D9B3E45C}.Debug|ARM64.ActiveCfg = Debug|ARM64
+		{C3E80A16-5D94-4B7E-8F21-7A06D9B3E45C}.Debug|ARM64.Build.0 = Debug|ARM64
+		{C3E80A16-5D94-4B7E-8F21-7A06D9B3E45C}.Release|x86.ActiveCfg = Release|Win32
+		{C3E80A16-5D94-4B7E-8F21-7A06D9B3E45C}.Release|x86.Build.0 = Release|Win32
+		{C3E80A16-5D94-4B7E-8F21-7A06D9B3E45C}.Release|x64.ActiveCfg = Release|x64
+		{C3E80A16-5D94-4B7E-8F21-7A06D9B3E45C}.Release|x64.Build.0 = Release|x64
+		{C3E80A16-5D94-4B7E-8F21-7A06D9B3E45C}.Release|ARM64.ActiveCfg = Release|ARM64
+		{C3E80A16-5D94-4B7E-8F21-7A06D9B3E45C}.Release|ARM64.Build.0 = Release|ARM64
 	EndGlobalSection
 EndGlobal

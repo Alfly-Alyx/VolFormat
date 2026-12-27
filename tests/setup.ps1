@@ -1,0 +1,105 @@
+# Tests how the installation program treats uraw.dll in the system directory.
+# Only for a disposable machine.
+#
+# setup.ps1 -Setup VolFormat-setup.exe -Other any.dll -Ext uext.dll
+param($Setup, $Other, $Ext)
+
+$script:bad = 0
+function check($what, $got, $want) {
+    if ("$got" -like $want) { "OK   $what = $got" } else { "FAIL $what = $got, expected $want"; $script:bad++ }
+}
+$sys = "$env:SystemRoot\System32"; $uraw = "$sys\uraw.dll"
+$uninstall = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VolFormat'
+$key = 'HKLM:\SOFTWARE\VolFormat\Checkers'
+function hash($f) { if (Test-Path $f) { (Get-FileHash $f).Hash } else { 'none' } }
+function install { (Start-Process $Setup /S -Wait -PassThru).ExitCode }
+function remove { Start-Process "$env:ProgramFiles\VolFormat\Uninstall.exe" /S -Wait; Start-Sleep 5 }
+function leftovers { @(Get-ChildItem $sys -Filter 'ns*.tmp').Count + @(Get-ChildItem $sys -Filter 'uraw.new').Count }
+$old = leftovers
+
+"--- nothing there"
+check "no uraw.dll" (hash $uraw) none
+check "setup" (install) 0
+$ours = hash $uraw
+check "uraw.dll" ("$((Get-Item $uraw).VersionInfo.ProductName) $((Get-Item $uraw).VersionInfo.InternalName)") 'VolFormat uraw'
+check "nothing for the 32-bit chkdsk" (Test-Path "$env:SystemRoot\SysWOW64\uraw.dll") False
+check "again" (install) 0
+check "uraw.dll" (hash $uraw) $ours
+check "no files left" (leftovers) $old
+
+"--- in use"
+$h = [Runtime.InteropServices.NativeLibrary]::Load($uraw)
+check "setup" (install) 0
+check "uraw.dll" (hash $uraw) $ours
+remove
+check "removed" (hash $uraw) none
+$p = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ErrorAction SilentlyContinue).PendingFileRenameOperations
+check "deleted at the next start" (@($p) -like "*\System32\ns*.tmp").Count 1
+[Runtime.InteropServices.NativeLibrary]::Free($h)
+Get-ChildItem $sys -Filter 'ns*.tmp' | Remove-Item
+
+"--- can't be written"
+check "setup" (install) 0
+$lock = [IO.File]::Open($uraw, 'Open', 'Read', 'Read')
+check "setup" (install) 3
+$lock.Close()
+check "uraw.dll" (hash $uraw) $ours
+check "no files left" (leftovers) $old
+remove
+
+"--- uraw.dll of another program"
+Copy-Item $Other $uraw; $foreign = hash $uraw
+check "setup" (install) 0
+check "uraw.dll" (hash $uraw) $foreign
+remove
+check "after removal" (hash $uraw) $foreign
+Remove-Item $uraw
+
+"--- Ext4Fsd first"
+# PowerShell takes the / in the name for a separator
+function library { [Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\SOFTWARE\VolFormat\Checkers\ext2/ext3/ext4', 'Library', 'none') }
+Copy-Item $Ext "$sys\uext4.dll"; Copy-Item $Ext $uraw; Copy-Item $Other "$sys\e2fsck.exe"; $ext4 = hash $uraw
+check "setup" (install) 0
+check "uraw.dll" (hash $uraw) $ours
+check "key" (library) "$sys\uext4.dll"
+check "setup again" (install) 0
+remove
+check "given back" (hash $uraw) $ext4
+check "key is kept" (library) "$sys\uext4.dll"
+Remove-Item $uraw, "$sys\uext4.dll", "$sys\e2fsck.exe"
+
+"--- VolFormat first"
+[Microsoft.Win32.Registry]::LocalMachine.DeleteSubKeyTree('SOFTWARE\VolFormat\Checkers')
+check "setup" (install) 0
+check "no key" ("$(library)" -in '', 'none') True
+Copy-Item $Ext "$sys\uext4.dll"; Copy-Item $Other "$sys\e2fsck.exe"
+check "setup again" (install) 0
+check "key" (library) "$sys\uext4.dll"
+Remove-Item "$sys\uext4.dll", "$sys\e2fsck.exe"
+remove
+check "Ext4Fsd is gone" (hash $uraw) none
+check "key is gone" ("$(library)" -in '', 'none') True
+
+"--- key of the driver itself"
+New-Item "$key\ext" -Force | Out-Null; Set-ItemProperty "$key\ext" Library "$sys\uext4.dll"
+Copy-Item $Ext "$sys\uext4.dll"; Copy-Item $Other "$sys\e2fsck.exe"
+check "setup" (install) 0
+check "no second key" ("$(library)" -in '', 'none') True
+Remove-Item "$sys\uext4.dll", "$sys\e2fsck.exe"
+remove
+check "key of the driver is kept" (Test-Path "$key\ext") True
+Remove-Item $key -Recurse
+
+"--- older version"
+check "setup" (install) 0
+Set-ItemProperty $uninstall DisplayVersion 9.10
+Remove-Item $uraw
+check "setup" (install) 0
+check "nothing changed" (hash $uraw) none
+check "version" (Get-ItemProperty $uninstall).DisplayVersion 9.10
+remove
+check "removed" (Test-Path $uninstall) False
+check "no files left" (leftovers) $old
+
+"failed: $script:bad"
+exit $script:bad
