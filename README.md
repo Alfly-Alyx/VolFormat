@@ -16,6 +16,10 @@ add its own filesystem there. VolFormat is a separate program with an open list:
 VolFormat does not contain a driver. ext2, ext3 and ext4 for example appear in
 the list when a driver that supports VolFormat is installed.
 
+| Start | File systems, with a driver for ext2, ext3 and ext4 | FAT32 on 63 GB |
+|---|---|---|
+| ![The window of VolFormat](docs/images/window.png) | ![The open list of file systems](docs/images/list.png) | ![A completed format](docs/images/done.png) |
+
 ## Use
 
 Right-click on a drive in the Explorer and select **Format (more file

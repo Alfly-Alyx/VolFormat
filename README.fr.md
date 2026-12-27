@@ -18,6 +18,10 @@ VolFormat ne contient pas de driver. Par exemple, ext2, ext3 et ext4
 apparaissent dans la liste quand un driver compatible avec VolFormat est
 installé.
 
+| Ouverture | Systèmes de fichiers, avec un driver pour ext2, ext3 et ext4 | FAT32 sur 63 Go |
+|---|---|---|
+| ![La fenêtre de VolFormat](docs/images/window.png) | ![La liste ouverte des systèmes de fichiers](docs/images/list.png) | ![Un formatage terminé](docs/images/done.png) |
+
 ## Utilisation
 
 Clic droit sur un disque dans l'Explorateur, puis **Format (more file
