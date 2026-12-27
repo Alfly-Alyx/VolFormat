@@ -198,6 +198,24 @@ foreach ($f in 'FAT32', 'NTFS') {
 }
 close-app; drop "$w\big.vhdx"; Remove-Item "$w\big.vhdx"
 
+"--- another volume gets the drive letter before the answer"
+function wait-box { for ($i = 0; $i -lt 100 -and !(box); $i++) { Start-Sleep -Milliseconds 100 } }
+foreach ($f in 'FAT32', 'NTFS', 'SampleFS') { foreach ($how in 'letter moved', 'disk removed') {
+    make "$w\one.vhdx" 1000 mbr X; make "$w\two.vhdx" 1000 mbr Y
+    dp "select volume X" "format fs=ntfs label=ONE quick" "select volume Y" "format fs=ntfs label=TWO quick"
+    start-app X:
+    pick $idFs $f; press (main) 1; wait-box
+    check "$f, $how, confirmed drive" (box-text (box)) '*NTFS, ONE*'
+    if ($how -eq 'disk removed') { drop "$w\one.vhdx" } else { dp "select volume X" "remove letter=X" }
+    dp "select volume Y" "remove letter=Y" "assign letter=X"; Start-Sleep 2
+    check "$f, $how, other volume" (Get-Volume X).FileSystemLabel TWO
+    check "$f, $how" (wait-done @(6)) '*removed or exchanged*'
+    check "$f, $how, not formatted" (Get-Volume X).FileSystemLabel TWO
+    close-app
+    if ($how -ne 'disk removed') { drop "$w\one.vhdx" }
+    drop "$w\two.vhdx"; Remove-Item "$w\one.vhdx", "$w\two.vhdx"
+} }
+
 "--- the largest FAT32 volume, GPT"
 make "$w\max.vhdx" 2097140 gpt X
 start-app X:

@@ -28,7 +28,7 @@ DWORD WINAPI FormatVolume(const VOLFMT_REQUEST *Request);
 |---|---|
 | `Size` | `sizeof(VOLFMT_REQUEST)`. Refuse a smaller value; a larger one is a newer VolFormat with fields at the end. |
 | `Flags` | `VOLFMT_QUICK`: don't overwrite the free space. `VOLFMT_FORCE`: dismount even if files are open. |
-| `Volume` | NT path of the volume, `\??\X:` or `\Device\HarddiskVolume3`. For `NtCreateFile`, not for `CreateFile`. |
+| `Volume` | NT path of the volume, `\??\X:` or `\Device\HarddiskVolume3`. For `NtCreateFile`, not for `CreateFile`. VolFormat gives the second form also for a volume with a drive letter, because the letter can change to another volume. |
 | `FileSystem` | name of the registry key, so one DLL can create several filesystems |
 | `Label` | volume label, empty for none |
 | `BlockSize` | in bytes, 0 for the default |

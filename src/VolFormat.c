@@ -68,8 +68,14 @@ static HANDLE       Thread;
 static volatile LONG Cancelled;
 static const FILESYSTEM *FileSystem;
 static VOLFMT_REQUEST Request;
-static WCHAR        Volume[MAX_PATH];
+static WCHAR        Volume[MAX_PATH];      /* NT path of the device */
+static WCHAR        VolumeLetter;          /* 0 without a drive letter */
 static WCHAR        Label[256];
+
+/* open from before the confirmation until the format has ended */
+static HANDLE       Target = INVALID_HANDLE_VALUE;
+static DWORD        TargetMedia;
+static DWORD        TargetMediaError;
 
 /*
  * list of filesystems
@@ -386,6 +392,91 @@ static void FillDrives(HWND List)
 }
 
 /*
+ * the confirmed volume
+ *
+ * A drive letter can get another volume at any time. So the volume is used
+ * with the name of its device, and a handle is kept open: Windows can't give
+ * this name to another device before the handle is closed, and the handle
+ * stops working when the device is removed.
+ */
+
+/* counts the changes of a card in its reader, not all devices support it */
+static DWORD MediaChanges(DWORD *Count)
+{
+    DWORD Bytes;
+
+    *Count = 0;
+    return DeviceIoControl(Target, IOCTL_STORAGE_CHECK_VERIFY2, NULL, 0,
+                           Count, sizeof(*Count), &Bytes, NULL) ?
+           ERROR_SUCCESS : GetLastError();
+}
+
+static void ForgetVolume(void)
+{
+    if (Target != INVALID_HANDLE_VALUE) {
+        CloseHandle(Target);
+        Target = INVALID_HANDLE_VALUE;
+    }
+}
+
+/* sets Volume and VolumeLetter */
+static BOOL RememberVolume(WCHAR Letter)
+{
+    WCHAR Drive[] = L"X:";
+
+    ForgetVolume();
+
+    VolumeLetter = Letter;
+    Drive[0] = Letter;
+    if (Letter == 0) {
+        lstrcpynW(Volume, DevicePath, ARRAYSIZE(Volume));
+    } else if (!QueryDosDeviceW(Drive, Volume, ARRAYSIZE(Volume))) {
+        return FALSE;
+    }
+
+    Target = OpenVolume(Volume);
+    if (Target == INVALID_HANDLE_VALUE) {
+        return FALSE;
+    }
+    TargetMediaError = MediaChanges(&TargetMedia);
+    return TRUE;
+}
+
+/* ERROR_MEDIA_CHANGED if it is not the volume of RememberVolume any more */
+static DWORD CheckVolume(void)
+{
+    WCHAR                   Drive[] = L"X:", Device[MAX_PATH];
+    STORAGE_DEVICE_NUMBER   Number;
+    DWORD                   Media;
+
+    if (VolumeLetter) {
+        Drive[0] = VolumeLetter;
+        if (!QueryDosDeviceW(Drive, Device, ARRAYSIZE(Device)) ||
+            lstrcmpiW(Device, Volume) != 0) {
+            return ERROR_MEDIA_CHANGED;
+        }
+    }
+
+    /* volumes on several disks have no number, but they still answer */
+    if (!Query(Target, IOCTL_STORAGE_GET_DEVICE_NUMBER,
+               &Number, sizeof(Number))) {
+        switch (GetLastError()) {
+        case ERROR_INVALID_FUNCTION:
+        case ERROR_NOT_SUPPORTED:
+        case ERROR_INVALID_PARAMETER:
+            break;
+        default:
+            return ERROR_MEDIA_CHANGED;
+        }
+    }
+
+    if (MediaChanges(&Media) != TargetMediaError || Media != TargetMedia) {
+        return ERROR_MEDIA_CHANGED;
+    }
+    return ERROR_SUCCESS;
+}
+
+/*
  * format with the function in Windows
  */
 
@@ -497,13 +588,19 @@ static DWORD FormatWithWindows(void)
 
     Format = (FMIFS_FORMATEX)(void *)GetProcAddress(Module, "FormatEx");
     if (Format) {
-        FmifsError = ERROR_GEN_FAILURE;
-        Root[0] = Volume[4];
-        Format(Root, GetDriveTypeW(Root) == DRIVE_REMOVABLE ?
-                     RemovableMedia : FixedMedia,
-               (PWSTR)FileSystem->Name, Label,
-               (Request.Flags & VOLFMT_QUICK) != 0,
-               Request.BlockSize, FmifsCallback);
+        MEDIA_TYPE Type;
+
+        Root[0] = VolumeLetter;
+        Type = GetDriveTypeW(Root) == DRIVE_REMOVABLE ?
+               RemovableMedia : FixedMedia;
+        /* it only takes the drive letter, so look at the last moment */
+        FmifsError = CheckVolume();
+        if (FmifsError == ERROR_SUCCESS) {
+            FmifsError = ERROR_GEN_FAILURE;
+            Format(Root, Type, (PWSTR)FileSystem->Name, Label,
+                   (Request.Flags & VOLFMT_QUICK) != 0,
+                   Request.BlockSize, FmifsCallback);
+        }
     } else {
         FmifsError = ERROR_PROC_NOT_FOUND;
     }
@@ -553,7 +650,11 @@ static DWORD WINAPI FormatThread(LPVOID Parameter)
     /* a full format takes hours, the display can still be turned off */
     SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
 
-    if (FileSystem->Function) {
+    /* the user can have taken any time to answer */
+    rc = CheckVolume();
+    if (rc) {
+        /* nothing has been written */
+    } else if (FileSystem->Function) {
         rc = FileSystem->Function(&Request);
     } else if (FileSystem->Library[0]) {
         rc = FormatWithLibrary();
@@ -716,6 +817,7 @@ static void StartFormat(void)
 
     Thread = CreateThread(NULL, 0, FormatThread, NULL, 0, NULL);
     if (Thread == NULL) {
+        ForgetVolume();
         EnableControls(TRUE);
         Message(MB_OK | MB_ICONERROR, L"The format could not be started.");
     }
@@ -723,7 +825,7 @@ static void StartFormat(void)
 
 static void OnStart(void)
 {
-    WCHAR   Info[160], Drive[MAX_PATH], Text[768];
+    WCHAR   Info[160], Name[MAX_PATH], Drive[MAX_PATH], Text[768];
     HWND    Blocks = GetDlgItem(Dialog, IDC_BLOCK);
     WCHAR   Letter = SelectedLetter();
     int     Index;
@@ -738,20 +840,27 @@ static void OnStart(void)
         return;
     }
 
-    GetVolumeName(Volume, ARRAYSIZE(Volume));
-    if (Letter ? !CanFormat(Letter) : IsSystemVolume(Volume)) {
+    /* first, so that all that follows is about this volume or gets refused */
+    if (!RememberVolume(Letter)) {
+        Message(MB_OK | MB_ICONERROR, L"The drive can't be opened.");
+        return;
+    }
+    GetVolumeName(Name, ARRAYSIZE(Name));
+    if (Letter ? !CanFormat(Letter) : IsSystemVolume(Name)) {
+        ForgetVolume();
         Message(MB_OK | MB_ICONERROR,
                 L"Windows needs this volume, it can't be formatted.");
         return;
     }
 
     /* describe it again, the media could have been changed */
-    DescribeVolume(Letter, Volume, Info, ARRAYSIZE(Info));
-    lstrcpynW(Drive, Letter ? Volume + 4 : Volume, ARRAYSIZE(Drive));
+    DescribeVolume(Letter, Name, Info, ARRAYSIZE(Info));
+    lstrcpynW(Drive, Letter ? Name + 4 : Name, ARRAYSIZE(Drive));
     swprintf(Text, ARRAYSIZE(Text),
              L"ALL DATA on this volume will be lost:\n\n%ls  %ls\n\n"
              L"Format it as %ls?", Drive, Info, FileSystem->Name);
     if (Message(MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2, Text) != IDYES) {
+        ForgetVolume();
         return;
     }
 
@@ -799,6 +908,9 @@ static PCWSTR ErrorText(DWORD rc)
     case ERROR_INVALID_NAME:
         return L"The volume label has characters that this file system "
                L"doesn't allow.";
+    case ERROR_MEDIA_CHANGED:
+        return L"The drive was removed or exchanged after the confirmation. "
+               L"Check which drive it is now before you start again.";
     }
     return NULL;
 }
@@ -820,11 +932,13 @@ static void OnDone(DWORD rc)
             StartFormat();
             return;
         }
+        ForgetVolume();
         EnableControls(TRUE);
         Log(L"Not formatted, the volume is in use.");
         return;
     }
 
+    ForgetVolume();
     EnableControls(TRUE);
     SendDlgItemMessageW(Dialog, IDC_PROGRESS, PBM_SETPOS,
                         rc == ERROR_SUCCESS ? 100 : 0, 0);
