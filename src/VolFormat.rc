@@ -1,0 +1,60 @@
+#include <windows.h>
+#include <commctrl.h>
+#include "resource.h"
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDI_MAIN ICON "VolFormat.ico"
+
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "VolFormat.manifest"
+
+IDD_MAIN DIALOGEX 0, 0, 160, 222
+STYLE DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+CAPTION "Format"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT           "&Drive",IDC_STATIC,8,7,144,8
+    COMBOBOX        IDC_DRIVE,8,17,144,120,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "&File system",IDC_STATIC,8,35,144,8
+    COMBOBOX        IDC_FS,8,45,144,160,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "&Allocation unit size",IDC_STATIC,8,63,144,8
+    COMBOBOX        IDC_BLOCK,8,73,144,120,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Volume &label",IDC_STATIC,8,91,144,8
+    EDITTEXT        IDC_LABEL,8,101,144,13,ES_AUTOHSCROLL
+    GROUPBOX        "Format options",IDC_STATIC,8,120,144,26
+    AUTOCHECKBOX    "&Quick format",IDC_QUICK,16,131,128,10,WS_TABSTOP
+    CONTROL         "",IDC_PROGRESS,PROGRESS_CLASS,WS_BORDER,8,153,144,11
+    LTEXT           "",IDC_STATUS,8,169,144,26
+    DEFPUSHBUTTON   "&Start",IDOK,46,201,50,14
+    PUSHBUTTON      "Close",IDCANCEL,102,201,50,14
+END
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,0,0,0
+ PRODUCTVERSION 1,0,0,0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+#ifdef _DEBUG
+ FILEFLAGS VS_FF_DEBUG
+#else
+ FILEFLAGS 0
+#endif
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "FileDescription", "Volume format utility"
+            VALUE "FileVersion", "1.0"
+            VALUE "InternalName", "VolFormat"
+            VALUE "ProductName", "VolFormat"
+            VALUE "ProductVersion", "1.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

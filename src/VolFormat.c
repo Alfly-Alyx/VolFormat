@@ -1,0 +1,906 @@
+/*
+ * VolFormat.c: formats a volume with any filesystem that is installed.
+ *
+ * Windows has a fixed list of filesystems in its own format dialog. This
+ * program has NTFS, exFAT and FAT32 without the restrictions of that dialog,
+ * and the filesystems that drivers have added to the registry, see
+ * sdk/volfmt.h.
+ *
+ * Usage: VolFormat [X: | \Device\...]
+ */
+
+#include <windows.h>
+#include <windowsx.h>
+#include <winioctl.h>
+#include <commctrl.h>
+#include <shlobj.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "../sdk/volume.h"
+#include "fat32.h"
+#include "resource.h"
+
+#define MAX_FILESYSTEMS     32
+#define MAX_BLOCK_SIZES     20
+#define NAME_LENGTH         32
+
+#define WM_FORMAT_PROGRESS  (WM_APP + 1)
+#define WM_FORMAT_DONE      (WM_APP + 2)
+
+typedef struct _FILESYSTEM {
+    WCHAR   Name[NAME_LENGTH];
+    WCHAR   Library[MAX_PATH];      /* empty: use FormatEx in fmifs.dll */
+    VOLFMT_FUNCTION Function;       /* not NULL: part of this program */
+    ULONG   BlockSizes[MAX_BLOCK_SIZES + 1];    /* ends with 0 */
+    ULONG   LabelMax;
+} FILESYSTEM;
+
+#define KB  1024
+#define MB  (1024 * 1024)
+
+/*
+ * Windows itself creates NTFS and exFAT without a limit on the size, only its
+ * dialog doesn't show all cluster sizes. FAT32 is our own.
+ */
+static const FILESYSTEM OwnFileSystems[] = {
+    {L"NTFS", L"", NULL,
+        {512, 1 * KB, 2 * KB, 4 * KB, 8 * KB, 16 * KB, 32 * KB, 64 * KB,
+         128 * KB, 256 * KB, 512 * KB, 1 * MB, 2 * MB, 0}, 32},
+    {L"exFAT", L"", NULL,
+        {512, 1 * KB, 2 * KB, 4 * KB, 8 * KB, 16 * KB, 32 * KB, 64 * KB,
+         128 * KB, 256 * KB, 512 * KB, 1 * MB, 2 * MB, 4 * MB, 8 * MB,
+         16 * MB, 32 * MB, 0}, 11},
+    {L"FAT32", L"", Fat32FormatVolume,
+        {512, 1 * KB, 2 * KB, 4 * KB, 8 * KB, 16 * KB, 32 * KB, 64 * KB, 0},
+        11}
+};
+
+static FILESYSTEM   FileSystems[MAX_FILESYSTEMS];
+static int          FileSystemCount;
+
+/* a volume without a drive letter, from the command line */
+static WCHAR        DevicePath[MAX_PATH];
+static WCHAR        FirstLetter;
+
+/* the running format */
+static HWND         Dialog;
+static HANDLE       Thread;
+static volatile LONG Cancelled;
+static const FILESYSTEM *FileSystem;
+static VOLFMT_REQUEST Request;
+static WCHAR        Volume[MAX_PATH];
+static WCHAR        Label[256];
+
+/*
+ * list of filesystems
+ */
+
+static void AddFileSystem(const FILESYSTEM *New)
+{
+    int i;
+
+    for (i = 0; i < FileSystemCount; i++) {
+        if (lstrcmpiW(FileSystems[i].Name, New->Name) == 0) {
+            return;
+        }
+    }
+    if (FileSystemCount < MAX_FILESYSTEMS) {
+        FileSystems[FileSystemCount++] = *New;
+    }
+}
+
+static BOOL ReadString(HKEY Key, PCWSTR Name, PWSTR Value, DWORD Count)
+{
+    WCHAR Text[MAX_PATH];
+    DWORD Type, Size = sizeof(Text) - sizeof(WCHAR);
+
+    memset(Text, 0, sizeof(Text));
+    if (RegQueryValueExW(Key, Name, NULL, &Type, (LPBYTE)Text, &Size) ||
+        (Type != REG_SZ && Type != REG_EXPAND_SZ)) {
+        return FALSE;
+    }
+    if (Type == REG_EXPAND_SZ) {
+        Size = ExpandEnvironmentStringsW(Text, Value, Count);
+        return Size != 0 && Size <= Count;
+    }
+    lstrcpynW(Value, Text, Count);
+    return TRUE;
+}
+
+static void ReadFileSystems(REGSAM View)
+{
+    FILESYSTEM  New;
+    HKEY        List, Key;
+    WCHAR       Sizes[MAX_PATH], *p, *End;
+    DWORD       Index, Length, Type, Size;
+    int         n;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, VOLFMT_KEY, 0,
+                      KEY_READ | View, &List)) {
+        return;
+    }
+
+    for (Index = 0; ; Index++) {
+
+        LONG rc;
+
+        memset(&New, 0, sizeof(New));
+        Length = NAME_LENGTH;
+        rc = RegEnumKeyExW(List, Index, New.Name, &Length,
+                           NULL, NULL, NULL, NULL);
+        if (rc == ERROR_MORE_DATA) {
+            continue;
+        }
+        if (rc) {
+            break;
+        }
+        if (RegOpenKeyExW(List, New.Name, 0, KEY_READ | View, &Key)) {
+            continue;
+        }
+
+        if (!ReadString(Key, L"Library", New.Library, MAX_PATH)) {
+            New.Library[0] = 0;
+        }
+        if (ReadString(Key, L"BlockSizes", Sizes, MAX_PATH)) {
+            for (p = Sizes, n = 0; n < MAX_BLOCK_SIZES; n++, p = End) {
+                New.BlockSizes[n] = wcstoul(p, &End, 10);
+                if (New.BlockSizes[n] == 0) {
+                    break;
+                }
+            }
+            New.BlockSizes[MAX_BLOCK_SIZES] = 0;
+        }
+        Size = sizeof(New.LabelMax);
+        if (RegQueryValueExW(Key, L"LabelMax", NULL, &Type,
+                             (LPBYTE)&New.LabelMax, &Size) ||
+            Type != REG_DWORD || New.LabelMax == 0) {
+            New.LabelMax = 32;
+        }
+        RegCloseKey(Key);
+
+        AddFileSystem(&New);
+    }
+
+    RegCloseKey(List);
+}
+
+static void LoadFileSystems(void)
+{
+    int i;
+
+    /* the first one with a name wins, so ours can't be replaced */
+    for (i = 0; i < (int)ARRAYSIZE(OwnFileSystems); i++) {
+        AddFileSystem(&OwnFileSystems[i]);
+    }
+    ReadFileSystems(KEY_WOW64_64KEY);
+    ReadFileSystems(KEY_WOW64_32KEY);
+}
+
+/*
+ * volumes
+ */
+
+/* Name is an NT path */
+static HANDLE OpenVolume(PCWSTR Name)
+{
+    WCHAR Path[MAX_PATH + 32];
+
+    if (wcsncmp(Name, L"\\??\\", 4) == 0) {
+        swprintf(Path, ARRAYSIZE(Path), L"\\\\.\\%ls", Name + 4);
+    } else {
+        swprintf(Path, ARRAYSIZE(Path), L"\\\\?\\GLOBALROOT%ls", Name);
+    }
+
+    /* no access is needed for the ioctls, and nothing gets mounted */
+    return CreateFileW(Path, FILE_READ_ATTRIBUTES,
+                       FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                       OPEN_EXISTING, 0, NULL);
+}
+
+static BOOL Query(HANDLE Handle, DWORD Code, PVOID Out, DWORD Size)
+{
+    DWORD Bytes;
+
+    return Handle != INVALID_HANDLE_VALUE &&
+           DeviceIoControl(Handle, Code, NULL, 0, Out, Size, &Bytes, NULL);
+}
+
+/* TRUE for the volume with the boot files, it can have an ordinary type */
+static BOOL IsBootVolume(PCWSTR Name)
+{
+    WCHAR   Device[MAX_PATH], Boot[MAX_PATH];
+    HKEY    Key;
+    BOOL    Found = FALSE;
+
+    if (wcsncmp(Name, L"\\??\\", 4) != 0) {
+        lstrcpynW(Device, Name, MAX_PATH);
+    } else if (!QueryDosDeviceW(Name + 4, Device, MAX_PATH)) {
+        return FALSE;
+    }
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0,
+                      KEY_READ, &Key) == ERROR_SUCCESS) {
+        Found = ReadString(Key, L"SystemPartition", Boot, MAX_PATH) &&
+                lstrcmpiW(Device, Boot) == 0;
+        RegCloseKey(Key);
+    }
+    return Found;
+}
+
+/* TRUE for the volumes Windows needs to start or to repair itself */
+static BOOL IsSystemVolume(PCWSTR Name)
+{
+    static const GUID Types[] = {
+        /* EFI system partition */
+        {0xC12A7328, 0xF81F, 0x11D2,
+            {0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9, 0x3B}},
+        /* Microsoft reserved partition */
+        {0xE3C9E316, 0x0B5C, 0x4DB8,
+            {0x81, 0x7D, 0xF9, 0x2D, 0xF0, 0x02, 0x15, 0xAE}},
+        /* Windows recovery environment */
+        {0xDE94BBA4, 0x06D1, 0x4D40,
+            {0xA1, 0x6A, 0xBF, 0xD5, 0x01, 0x79, 0xD6, 0xAC}}
+    };
+    WCHAR                       Windows[] = L"\\??\\C:";
+    WCHAR                       Directory[MAX_PATH];
+    STORAGE_DEVICE_NUMBER       a, b;
+    PARTITION_INFORMATION_EX    Info;
+    HANDLE                      Handle, WindowsHandle;
+    BOOL                        System = FALSE;
+    int                         i;
+
+    Handle = OpenVolume(Name);
+
+    if (GetSystemWindowsDirectoryW(Directory, MAX_PATH)) {
+        Windows[4] = Directory[0];
+        System = lstrcmpiW(Name, Windows) == 0;
+        WindowsHandle = OpenVolume(Windows);
+        if (Query(Handle, IOCTL_STORAGE_GET_DEVICE_NUMBER, &a, sizeof(a)) &&
+            Query(WindowsHandle, IOCTL_STORAGE_GET_DEVICE_NUMBER,
+                  &b, sizeof(b)) &&
+            a.DeviceType == b.DeviceType && a.DeviceNumber == b.DeviceNumber &&
+            a.PartitionNumber == b.PartitionNumber) {
+            System = TRUE;
+        }
+        if (WindowsHandle != INVALID_HANDLE_VALUE) {
+            CloseHandle(WindowsHandle);
+        }
+    }
+
+    if (IsBootVolume(Name)) {
+        System = TRUE;
+    }
+
+    if (Query(Handle, IOCTL_DISK_GET_PARTITION_INFO_EX, &Info, sizeof(Info))) {
+        if (Info.PartitionStyle == PARTITION_STYLE_GPT) {
+            for (i = 0; i < (int)ARRAYSIZE(Types); i++) {
+                if (!memcmp(&Info.Gpt.PartitionType, &Types[i],
+                            sizeof(GUID))) {
+                    System = TRUE;
+                }
+            }
+        } else if (Info.PartitionStyle == PARTITION_STYLE_MBR) {
+            /* recovery partition and EFI system partition */
+            if (Info.Mbr.PartitionType == 0x27 ||
+                Info.Mbr.PartitionType == 0xEF) {
+                System = TRUE;
+            }
+        }
+    }
+
+    if (Handle != INVALID_HANDLE_VALUE) {
+        CloseHandle(Handle);
+    }
+
+    return System;
+}
+
+/* TRUE for a local drive that is a volume, and not one Windows needs */
+static BOOL CanFormat(WCHAR Letter)
+{
+    WCHAR   Root[] = L"X:\\", Name[] = L"\\??\\X:", Device[MAX_PATH];
+    UINT    Type;
+
+    Root[0] = Name[4] = Letter;
+    Type = GetDriveTypeW(Root);
+    if (Type != DRIVE_FIXED && Type != DRIVE_REMOVABLE) {
+        return FALSE;
+    }
+    /* a letter of the command subst is only another name for a directory */
+    if (!QueryDosDeviceW(Name + 4, Device, MAX_PATH) ||
+        wcsncmp(Device, L"\\??\\", 4) == 0) {
+        return FALSE;
+    }
+    return !IsSystemVolume(Name);
+}
+
+static ULONGLONG VolumeSize(PCWSTR Name)
+{
+    PARTITION_INFORMATION_EX Info;
+    ULONGLONG Size = 0;
+    HANDLE Handle = OpenVolume(Name);
+
+    if (Query(Handle, IOCTL_DISK_GET_PARTITION_INFO_EX, &Info, sizeof(Info))) {
+        Size = (ULONGLONG)Info.PartitionLength.QuadPart;
+    }
+    if (Handle != INVALID_HANDLE_VALUE) {
+        CloseHandle(Handle);
+    }
+    return Size;
+}
+
+/* text for the list of drives */
+static void DescribeVolume(WCHAR Letter, PCWSTR Name, PWSTR Text, size_t Count)
+{
+    WCHAR       Root[] = L"X:\\";
+    WCHAR       VolumeLabel[MAX_PATH] = L"", Type[MAX_PATH] = L"";
+    WCHAR       SizeText[32] = L"";
+    ULONGLONG   Size = VolumeSize(Name) / MB;
+
+    if (Size >= 10 * KB) {
+        swprintf(SizeText, ARRAYSIZE(SizeText), L", %llu GB", Size / KB);
+    } else if (Size) {
+        swprintf(SizeText, ARRAYSIZE(SizeText), L", %llu MB", Size);
+    }
+
+    if (Letter) {
+        Root[0] = Letter;
+        if (!GetVolumeInformationW(Root, VolumeLabel, MAX_PATH, NULL, NULL,
+                                   NULL, Type, MAX_PATH)) {
+            lstrcpyW(Type, L"not formatted");
+        }
+        swprintf(Text, Count, L"%lc: %.32ls (%.32ls%ls)", Letter,
+                 VolumeLabel, Type, SizeText);
+    } else {
+        swprintf(Text, Count, L"%.64ls%ls", Name, SizeText);
+    }
+}
+
+static void FillDrives(HWND List)
+{
+    WCHAR   Letter, Name[] = L"\\??\\X:", Text[160];
+    DWORD   Drives = GetLogicalDrives();
+    int     Index, Selected = -1;
+
+    ComboBox_ResetContent(List);
+
+    if (DevicePath[0]) {
+        DescribeVolume(0, DevicePath, Text, ARRAYSIZE(Text));
+        Index = (int)SendMessageW(List, CB_ADDSTRING, 0, (LPARAM)Text);
+        ComboBox_SetItemData(List, Index, 0);
+        Selected = Index;
+    }
+
+    for (Letter = L'A'; Letter <= L'Z'; Letter++) {
+        if (!(Drives & (1u << (Letter - L'A'))) || !CanFormat(Letter)) {
+            continue;
+        }
+        Name[4] = Letter;
+        DescribeVolume(Letter, Name, Text, ARRAYSIZE(Text));
+        Index = (int)SendMessageW(List, CB_ADDSTRING, 0, (LPARAM)Text);
+        ComboBox_SetItemData(List, Index, Letter);
+        if (Letter == FirstLetter) {
+            Selected = Index;
+        }
+    }
+
+    ComboBox_SetCurSel(List, Selected);
+}
+
+/*
+ * format with the function in Windows
+ */
+
+/* the commands of the callback, not documented by Microsoft */
+#define FCC_PROGRESS                    0
+#define FCC_INCOMPATIBLE_FILE_SYSTEM    3
+#define FCC_ACCESS_DENIED               6
+#define FCC_MEDIA_WRITE_PROTECTED       7
+#define FCC_VOLUME_IN_USE               8
+#define FCC_DONE                        11
+#define FCC_BAD_LABEL                   12
+#define FCC_CLUSTER_SIZE_TOO_SMALL      16
+#define FCC_CLUSTER_SIZE_TOO_BIG        17
+#define FCC_VOLUME_TOO_SMALL            18
+#define FCC_VOLUME_TOO_BIG              19
+#define FCC_NO_MEDIA_IN_DRIVE           20
+
+typedef BOOLEAN (WINAPI *FMIFS_CALLBACK)(int Command, ULONG Action,
+                                         PVOID Data);
+typedef VOID (WINAPI *FMIFS_FORMATEX)(PWSTR DriveRoot, MEDIA_TYPE MediaType,
+                                      PWSTR FileSystem, PWSTR Label,
+                                      BOOL Quick, ULONG BlockSize,
+                                      FMIFS_CALLBACK Callback);
+
+/* the callback has no context parameter */
+static DWORD FmifsError;
+
+static BOOLEAN WINAPI FmifsCallback(int Command, ULONG Action, PVOID Data)
+{
+    DWORD rc = ERROR_SUCCESS;
+
+    UNREFERENCED_PARAMETER(Action);
+
+    switch (Command) {
+    case FCC_PROGRESS:
+        return (BOOLEAN)Request.Progress(Request.Context, *(PULONG)Data);
+    case FCC_DONE:
+        if (*(PBOOLEAN)Data) {
+            FmifsError = ERROR_SUCCESS;
+        } else if (Cancelled) {
+            FmifsError = ERROR_CANCELLED;
+        }
+        return TRUE;
+    case FCC_INCOMPATIBLE_FILE_SYSTEM:
+        rc = ERROR_UNRECOGNIZED_VOLUME;
+        break;
+    case FCC_ACCESS_DENIED:
+    case FCC_VOLUME_IN_USE:
+        rc = ERROR_ACCESS_DENIED;
+        break;
+    case FCC_MEDIA_WRITE_PROTECTED:
+        rc = ERROR_WRITE_PROTECT;
+        break;
+    case FCC_BAD_LABEL:
+        rc = ERROR_INVALID_NAME;
+        break;
+    case FCC_CLUSTER_SIZE_TOO_SMALL:
+    case FCC_CLUSTER_SIZE_TOO_BIG:
+        rc = ERROR_INVALID_PARAMETER;
+        break;
+    case FCC_VOLUME_TOO_SMALL:
+        rc = ERROR_DISK_FULL;
+        break;
+    case FCC_VOLUME_TOO_BIG:
+        rc = ERROR_NOT_SUPPORTED;
+        break;
+    case FCC_NO_MEDIA_IN_DRIVE:
+        rc = ERROR_NOT_READY;
+        break;
+    }
+
+    /* keep the reason, FCC_DONE only says that it failed */
+    if (rc) {
+        FmifsError = rc;
+    }
+    return TRUE;
+}
+
+static DWORD FormatWithWindows(void)
+{
+    WCHAR           Path[MAX_PATH], Root[] = L"X:\\";
+    FMIFS_FORMATEX  Format;
+    HMODULE         Module;
+    VOLUME          Access;
+    DWORD           rc;
+
+    /*
+     * FormatEx can't be told if it may dismount a volume that is in use. Find
+     * out here, this also closes the open files with VOLFMT_FORCE.
+     */
+    rc = VolumeAcquire(&Request, &Access);
+    if (rc) {
+        return rc;
+    }
+    VolumeRelease(&Request, &Access);
+
+    if (!GetSystemDirectoryW(Path, MAX_PATH - 16)) {
+        return GetLastError();
+    }
+    lstrcatW(Path, L"\\fmifs.dll");
+    Module = LoadLibraryW(Path);
+    if (Module == NULL) {
+        return GetLastError();
+    }
+
+    Format = (FMIFS_FORMATEX)(void *)GetProcAddress(Module, "FormatEx");
+    if (Format) {
+        FmifsError = ERROR_GEN_FAILURE;
+        Root[0] = Volume[4];
+        Format(Root, GetDriveTypeW(Root) == DRIVE_REMOVABLE ?
+                     RemovableMedia : FixedMedia,
+               (PWSTR)FileSystem->Name, Label,
+               (Request.Flags & VOLFMT_QUICK) != 0,
+               Request.BlockSize, FmifsCallback);
+    } else {
+        FmifsError = ERROR_PROC_NOT_FOUND;
+    }
+    FreeLibrary(Module);
+
+    return FmifsError;
+}
+
+static DWORD FormatWithLibrary(void)
+{
+    VOLFMT_FUNCTION Format;
+    HMODULE         Module;
+    DWORD           rc;
+
+    /* only a full path, so that it is clear which file is loaded */
+    if (FileSystem->Library[0] == 0 || FileSystem->Library[1] != L':' ||
+        FileSystem->Library[2] != L'\\') {
+        return ERROR_BAD_PATHNAME;
+    }
+    Module = LoadLibraryExW(FileSystem->Library, NULL,
+                            LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (Module == NULL) {
+        return GetLastError();
+    }
+
+    Format = (VOLFMT_FUNCTION)(void *)GetProcAddress(Module, "FormatVolume");
+    rc = Format ? Format(&Request) : ERROR_PROC_NOT_FOUND;
+    FreeLibrary(Module);
+
+    return rc;
+}
+
+static BOOL CALLBACK FormatProgress(PVOID Context, ULONG Percent)
+{
+    UNREFERENCED_PARAMETER(Context);
+
+    PostMessageW(Dialog, WM_FORMAT_PROGRESS, Percent, 0);
+    return !Cancelled;
+}
+
+static DWORD WINAPI FormatThread(LPVOID Parameter)
+{
+    DWORD rc;
+
+    UNREFERENCED_PARAMETER(Parameter);
+
+    if (FileSystem->Function) {
+        rc = FileSystem->Function(&Request);
+    } else if (FileSystem->Library[0]) {
+        rc = FormatWithLibrary();
+    } else {
+        rc = FormatWithWindows();
+    }
+
+    /* otherwise a former Linux partition gets no drive letter */
+    if (rc == ERROR_SUCCESS && FileSystem->Library[0] == 0) {
+        VolumeSetType(Volume, FileSystem->Function ? 0x0C : 0x07);
+    }
+
+    PostMessageW(Dialog, WM_FORMAT_DONE, rc, 0);
+
+    return 0;
+}
+
+/*
+ * dialog
+ */
+
+static int Message(UINT Type, PCWSTR Text)
+{
+    return MessageBoxW(Dialog, Text, L"Format", Type);
+}
+
+static void EnableControls(BOOL Enable)
+{
+    static const int Ids[] = {IDC_DRIVE, IDC_FS, IDC_BLOCK, IDC_LABEL,
+                              IDC_QUICK, IDOK};
+    int i;
+
+    for (i = 0; i < (int)ARRAYSIZE(Ids); i++) {
+        EnableWindow(GetDlgItem(Dialog, Ids[i]), Enable);
+    }
+    SetDlgItemTextW(Dialog, IDCANCEL, Enable ? L"Close" : L"Cancel");
+}
+
+static WCHAR SelectedLetter(void)
+{
+    HWND List = GetDlgItem(Dialog, IDC_DRIVE);
+    int Index = ComboBox_GetCurSel(List);
+
+    return Index < 0 ? 0 : (WCHAR)ComboBox_GetItemData(List, Index);
+}
+
+static const FILESYSTEM *SelectedFileSystem(void)
+{
+    HWND List = GetDlgItem(Dialog, IDC_FS);
+    int Index = ComboBox_GetCurSel(List);
+
+    return Index < 0 ? NULL :
+           &FileSystems[ComboBox_GetItemData(List, Index)];
+}
+
+/* show the options of the selected filesystem */
+static void OnSelectFileSystem(void)
+{
+    const FILESYSTEM *Fs = SelectedFileSystem();
+    HWND List = GetDlgItem(Dialog, IDC_BLOCK);
+    WCHAR Text[32];
+    int i;
+
+    ComboBox_ResetContent(List);
+    SendMessageW(List, CB_ADDSTRING, 0, (LPARAM)L"Default");
+    ComboBox_SetItemData(List, 0, 0);
+    for (i = 0; Fs && Fs->BlockSizes[i]; i++) {
+        swprintf(Text, ARRAYSIZE(Text), L"%lu bytes", Fs->BlockSizes[i]);
+        SendMessageW(List, CB_ADDSTRING, 0, (LPARAM)Text);
+        ComboBox_SetItemData(List, i + 1, Fs->BlockSizes[i]);
+    }
+    ComboBox_SetCurSel(List, 0);
+
+    if (Fs) {
+        SendDlgItemMessageW(Dialog, IDC_LABEL, EM_LIMITTEXT, Fs->LabelMax, 0);
+    }
+}
+
+/* Windows can only format volumes that have a drive letter */
+static void OnSelectDrive(void)
+{
+    HWND List = GetDlgItem(Dialog, IDC_FS);
+    WCHAR Root[] = L"X:\\", Current[MAX_PATH] = L"";
+    int i, Index, Selected = 0;
+
+    /* start with the filesystem that is on it now */
+    if (SelectedLetter()) {
+        Root[0] = SelectedLetter();
+        GetVolumeInformationW(Root, NULL, 0, NULL, NULL, NULL,
+                              Current, MAX_PATH);
+    }
+
+    ComboBox_ResetContent(List);
+    for (i = 0; i < FileSystemCount; i++) {
+        if (SelectedLetter() || FileSystems[i].Library[0] ||
+            FileSystems[i].Function) {
+            Index = (int)SendMessageW(List, CB_ADDSTRING, 0,
+                                      (LPARAM)FileSystems[i].Name);
+            ComboBox_SetItemData(List, Index, i);
+            if (lstrcmpiW(FileSystems[i].Name, Current) == 0) {
+                Selected = Index;
+            }
+        }
+    }
+    ComboBox_SetCurSel(List, Selected);
+    OnSelectFileSystem();
+}
+
+static void StartFormat(void)
+{
+    Cancelled = FALSE;
+    EnableControls(FALSE);
+    SetDlgItemTextW(Dialog, IDC_STATUS, L"Formatting...");
+
+    Thread = CreateThread(NULL, 0, FormatThread, NULL, 0, NULL);
+    if (Thread == NULL) {
+        EnableControls(TRUE);
+        SetDlgItemTextW(Dialog, IDC_STATUS, L"");
+        Message(MB_OK | MB_ICONERROR, L"The format could not be started.");
+    }
+}
+
+static void OnStart(void)
+{
+    WCHAR   Drive[160], Text[512];
+    HWND    Blocks = GetDlgItem(Dialog, IDC_BLOCK);
+    WCHAR   Letter = SelectedLetter();
+    int     Index;
+
+    FileSystem = SelectedFileSystem();
+    Index = ComboBox_GetCurSel(GetDlgItem(Dialog, IDC_DRIVE));
+    if (Thread) {
+        return;
+    }
+    if (Index < 0 || FileSystem == NULL) {
+        Message(MB_OK | MB_ICONINFORMATION, L"Select a drive first.");
+        return;
+    }
+
+    if (Letter) {
+        swprintf(Volume, ARRAYSIZE(Volume), L"\\??\\%lc:", Letter);
+    } else {
+        lstrcpynW(Volume, DevicePath, ARRAYSIZE(Volume));
+    }
+    if (Letter ? !CanFormat(Letter) : IsSystemVolume(Volume)) {
+        Message(MB_OK | MB_ICONERROR,
+                L"Windows needs this volume, it can't be formatted.");
+        return;
+    }
+
+    /* describe it again, the media could have been changed */
+    DescribeVolume(Letter, Volume, Drive, ARRAYSIZE(Drive));
+    swprintf(Text, ARRAYSIZE(Text),
+             L"ALL DATA on this volume will be lost:\n\n%ls\n\n"
+             L"Format it as %ls?", Drive, FileSystem->Name);
+    if (Message(MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2, Text) != IDYES) {
+        return;
+    }
+
+    GetDlgItemTextW(Dialog, IDC_LABEL, Label, ARRAYSIZE(Label));
+
+    memset(&Request, 0, sizeof(Request));
+    Request.Size = sizeof(Request);
+    Request.Volume = Volume;
+    Request.FileSystem = FileSystem->Name;
+    Request.Label = Label;
+    Request.BlockSize = (ULONG)ComboBox_GetItemData(Blocks,
+                                                    ComboBox_GetCurSel(Blocks));
+    if (IsDlgButtonChecked(Dialog, IDC_QUICK) == BST_CHECKED) {
+        Request.Flags |= VOLFMT_QUICK;
+    }
+    Request.Progress = FormatProgress;
+
+    StartFormat();
+}
+
+/* reasons that the text of Windows doesn't explain */
+static PCWSTR ErrorText(DWORD rc)
+{
+    switch (rc) {
+    case ERROR_INVALID_PARAMETER:
+        return L"This allocation unit size can't be used for this volume.";
+    case ERROR_DISK_FULL:
+        return L"The volume is too small for this file system and "
+               L"allocation unit size.";
+    case ERROR_NOT_SUPPORTED:
+        return L"The volume is too large for this file system and "
+               L"allocation unit size.";
+    case ERROR_LABEL_TOO_LONG:
+        return L"The volume label is too long.";
+    case ERROR_INVALID_NAME:
+        return L"The volume label has characters that this file system "
+               L"doesn't allow.";
+    }
+    return NULL;
+}
+
+static void OnDone(DWORD rc)
+{
+    WCHAR Text[512], Error[256] = L"", Root[] = L"X:\\";
+
+    CloseHandle(Thread);
+    Thread = NULL;
+
+    if (rc == ERROR_ACCESS_DENIED && !(Request.Flags & VOLFMT_FORCE)) {
+        if (Message(MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
+                    L"The volume is in use by another program. It can be "
+                    L"dismounted by force, programs that have files open on "
+                    L"it will then lose access to them.\n\n"
+                    L"Dismount and format it anyway?") == IDYES) {
+            Request.Flags |= VOLFMT_FORCE;
+            StartFormat();
+            return;
+        }
+        EnableControls(TRUE);
+        SetDlgItemTextW(Dialog, IDC_STATUS, L"");
+        return;
+    }
+
+    EnableControls(TRUE);
+    SendDlgItemMessageW(Dialog, IDC_PROGRESS, PBM_SETPOS,
+                        rc == ERROR_SUCCESS ? 100 : 0, 0);
+
+    if (rc == ERROR_SUCCESS) {
+        SetDlgItemTextW(Dialog, IDC_STATUS, L"Format complete.");
+        Message(MB_OK | MB_ICONINFORMATION, L"Format complete.");
+    } else if (rc == ERROR_CANCELLED) {
+        SetDlgItemTextW(Dialog, IDC_STATUS,
+                        L"Cancelled. The volume must be formatted before it "
+                        L"can be used.");
+    } else {
+        FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM |
+                       FORMAT_MESSAGE_IGNORE_INSERTS, NULL, rc, 0,
+                       Error, ARRAYSIZE(Error), NULL);
+        swprintf(Text, ARRAYSIZE(Text),
+                 L"The format failed with error %lu.\n\n%ls",
+                 rc, ErrorText(rc) ? ErrorText(rc) : Error);
+        SetDlgItemTextW(Dialog, IDC_STATUS, L"The format failed.");
+        Message(MB_OK | MB_ICONERROR, Text);
+    }
+
+    /* keep the same drive selected with its new name */
+    FirstLetter = SelectedLetter();
+    if (FirstLetter) {
+        Root[0] = FirstLetter;
+        SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, Root, NULL);
+    }
+    FillDrives(GetDlgItem(Dialog, IDC_DRIVE));
+}
+
+static void OnInit(HWND hWnd)
+{
+    HICON Icon = LoadIconW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(IDI_MAIN));
+
+    Dialog = hWnd;
+    SendMessageW(hWnd, WM_SETICON, ICON_BIG, (LPARAM)Icon);
+    SendMessageW(hWnd, WM_SETICON, ICON_SMALL, (LPARAM)Icon);
+
+    LoadFileSystems();
+    FillDrives(GetDlgItem(hWnd, IDC_DRIVE));
+    CheckDlgButton(hWnd, IDC_QUICK, BST_CHECKED);
+    OnSelectDrive();
+}
+
+static INT_PTR CALLBACK DialogProc(HWND hWnd, UINT Msg, WPARAM wParam,
+                                   LPARAM lParam)
+{
+    UNREFERENCED_PARAMETER(lParam);
+
+    switch (Msg) {
+
+    case WM_INITDIALOG:
+        OnInit(hWnd);
+        return TRUE;
+
+    case WM_FORMAT_PROGRESS:
+        SendDlgItemMessageW(hWnd, IDC_PROGRESS, PBM_SETPOS, wParam, 0);
+        return TRUE;
+
+    case WM_FORMAT_DONE:
+        OnDone((DWORD)wParam);
+        return TRUE;
+
+    case WM_COMMAND:
+        switch (LOWORD(wParam)) {
+        case IDC_DRIVE:
+            if (HIWORD(wParam) == CBN_SELCHANGE) {
+                OnSelectDrive();
+            }
+            return TRUE;
+        case IDC_FS:
+            if (HIWORD(wParam) == CBN_SELCHANGE) {
+                OnSelectFileSystem();
+            }
+            return TRUE;
+        case IDOK:
+            OnStart();
+            return TRUE;
+        case IDCANCEL:
+            if (Thread) {
+                /* OnDone is called when the thread has stopped */
+                InterlockedExchange(&Cancelled, TRUE);
+                SetDlgItemTextW(hWnd, IDC_STATUS, L"Cancelling...");
+            } else {
+                EndDialog(hWnd, 0);
+            }
+            return TRUE;
+        }
+        break;
+    }
+
+    return FALSE;
+}
+
+int WINAPI wWinMain(HINSTANCE Instance, HINSTANCE Previous, PWSTR CommandLine,
+                    int Show)
+{
+    INITCOMMONCONTROLSEX Controls = {sizeof(Controls), ICC_PROGRESS_CLASS};
+    WCHAR Letter, *End;
+
+    UNREFERENCED_PARAMETER(Previous);
+    UNREFERENCED_PARAMETER(Show);
+
+    /* no message box for a card reader without a card */
+    SetErrorMode(SEM_FAILCRITICALERRORS);
+
+    while (*CommandLine == L' ' || *CommandLine == L'"') {
+        CommandLine++;
+    }
+    if (*CommandLine == L'\\') {
+        lstrcpynW(DevicePath, CommandLine, ARRAYSIZE(DevicePath));
+        End = DevicePath + wcslen(DevicePath);
+        while (End[-1] == L' ' || End[-1] == L'"') {
+            *--End = 0;
+        }
+    } else if (*CommandLine && CommandLine[1] == L':') {
+        Letter = (WCHAR)towupper(CommandLine[0]);
+        if (Letter >= L'A' && Letter <= L'Z') {
+            FirstLetter = Letter;
+        }
+    }
+
+    if ((DevicePath[0] && IsSystemVolume(DevicePath)) ||
+        (FirstLetter && !CanFormat(FirstLetter))) {
+        Message(MB_OK | MB_ICONERROR,
+                L"This drive can't be formatted. It is needed by Windows, or "
+                L"it is not a local disk.");
+        return 1;
+    }
+
+    InitCommonControlsEx(&Controls);
+    DialogBoxParamW(Instance, MAKEINTRESOURCEW(IDD_MAIN), NULL, DialogProc, 0);
+
+    return 0;
+}

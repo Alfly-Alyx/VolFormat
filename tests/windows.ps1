@@ -1,0 +1,239 @@
+# Tests the installed VolFormat on virtual disks, by using its window.
+# Only for a disposable machine: needs administrator rights and diskpart.
+#
+# windows.ps1 -Setup VolFormat-setup.exe -Sample samplefs.dll -Ext uext.dll -Out directory
+param($Setup, $Sample, $Ext, $Out)
+
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+Add-Type @"
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+public class UI {
+  delegate bool EnumProc(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr p);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, string l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, StringBuilder l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, int[] r);
+  public static IntPtr[] Windows(int pid) {
+    var a = new List<IntPtr>();
+    EnumWindows((h, p) => { uint q; GetWindowThreadProcessId(h, out q); if (q == pid && IsWindowVisible(h)) a.Add(h); return true; }, IntPtr.Zero);
+    return a.ToArray();
+  }
+  public static string Text(IntPtr h) { var s = new StringBuilder(1024); SendMessageW(h, 0x0D, (IntPtr)1024, s); return s.ToString(); }
+  public static string Item(IntPtr h, int i) { var s = new StringBuilder(1024); SendMessageW(h, 0x148, (IntPtr)i, s); return s.ToString(); }
+}
+"@
+
+$script:bad = 0
+function check($what, $got, $want) {
+    if ("$got" -like $want) { "OK   $what = $got" } else { "FAIL $what = $got, expected $want"; $script:bad++ }
+}
+function dp { $args | Set-Content dp.txt; $o = diskpart /s dp.txt; if ($LASTEXITCODE) { "diskpart: $o" } }
+
+$DRIVE = 1001; $FS = 1002; $BLOCK = 1003; $LABEL = 1004; $QUICK = 1005; $STATUS = 1007
+$exe = "$env:ProgramFiles\VolFormat\VolFormat.exe"
+
+function start-app($a) {
+    $script:app = if ($a) { Start-Process $exe $a -PassThru } else { Start-Process $exe -PassThru }
+    wait-window
+}
+function wait-window {
+    for ($i = 0; $i -lt 100; $i++) { Start-Sleep -Milliseconds 100; if ([UI]::Windows($app.Id).Count) { return } }
+    "FAIL no window"; $script:bad++
+}
+function main { [UI]::Windows($app.Id) | ? { [UI]::GetDlgItem($_, $DRIVE) -ne 0 } | select -First 1 }
+function box { [UI]::Windows($app.Id) | ? { [UI]::GetDlgItem($_, $DRIVE) -eq 0 } | select -First 1 }
+function box-text($b) { [UI]::Text([UI]::GetDlgItem($b, 0xFFFF)) -replace '\s+', ' ' }
+function press($w, $id) { [void][UI]::PostMessageW($w, 0x111, [IntPtr]$id, [IntPtr]::Zero) }
+function items($id) {
+    $c = [UI]::GetDlgItem((main), $id); $n = [int][UI]::SendMessageW($c, 0x146, [IntPtr]0, [IntPtr]0)
+    if ($n -gt 0) { 0..($n - 1) | % { [UI]::Item($c, $_) } }
+}
+function current($id) {
+    $c = [UI]::GetDlgItem((main), $id); $n = [int][UI]::SendMessageW($c, 0x147, [IntPtr]0, [IntPtr]0)
+    if ($n -ge 0) { [UI]::Item($c, $n) }
+}
+function pick($id, $text) {
+    $w = main; $c = [UI]::GetDlgItem($w, $id)
+    if ([int][UI]::SendMessageW($c, 0x14D, [IntPtr](-1), $text) -lt 0) { "FAIL '$text' is not in the list"; $script:bad++ }
+    [void][UI]::SendMessageW($w, 0x111, [IntPtr](0x10000 + $id), $c)
+}
+function shot($name) {
+    $b = [Windows.Forms.SystemInformation]::VirtualScreen
+    $i = New-Object Drawing.Bitmap $b.Width, $b.Height
+    [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Left, $b.Top, 0, 0, $i.Size)
+    $i.Save("$Out\$name.png")
+}
+# answers the message boxes until the format has ended, returns their text
+function wait-done($answers = @(6), $seconds = 300) {
+    $n = 0; $all = @()
+    for ($i = 0; $i -lt $seconds * 10; $i++) {
+        Start-Sleep -Milliseconds 100
+        $b = box
+        if ($b) {
+            $all += box-text $b
+            $id = if ($n -lt $answers.Count) { $answers[$n] } else { 1 }; $n++
+            if ($id -eq 1) { $id = 2 }      # a box with only OK takes IDCANCEL
+            press $b $id
+            for ($j = 0; $j -lt 50 -and (box) -eq $b; $j++) { Start-Sleep -Milliseconds 100 }
+        } elseif ($n -and [UI]::IsWindowEnabled([UI]::GetDlgItem((main), 1))) { break }
+    }
+    $all -join ' | '
+}
+function run($fs, $block, $label, $answers = @(6), $quick = 1) {
+    pick $FS $fs
+    if ($block) { pick $BLOCK "$block bytes" }
+    [void][UI]::SendMessageW([UI]::GetDlgItem((main), $LABEL), 0x0C, [IntPtr]0, $label)
+    [void][UI]::SendMessageW([UI]::GetDlgItem((main), $QUICK), 0xF1, [IntPtr]$quick, [IntPtr]0)
+    press (main) 1
+    wait-done $answers
+}
+function close-app { press (main) 2; [void]$app.WaitForExit(10000) }
+function make($file, $mb, $style, $l, $type = 'expandable') {
+    dp "create vdisk file=$file maximum=$mb type=$type" "select vdisk file=$file" "attach vdisk" "convert $style" "create partition primary" "assign letter=$l"
+    Start-Sleep 3
+}
+function drop($file) { dp "select vdisk file=$file" "detach vdisk" }
+# the volume must be mounted by Windows, hold a file and pass chkdsk
+function use($what, $l, $fs, $label, $cluster) {
+    $v = Get-Volume -DriveLetter $l
+    check "$what filesystem" $v.FileSystem $fs
+    check "$what label" $v.FileSystemLabel $label
+    if ($cluster) { check "$what cluster" $v.AllocationUnitSize $cluster }
+    $d = New-Object byte[] 5000000; (New-Object Random 1).NextBytes($d)
+    [IO.File]::WriteAllBytes("${l}:\a long file name.bin", $d)
+    Write-VolumeCache $l
+    check "$what data" ([Linq.Enumerable]::SequenceEqual([byte[]][IO.File]::ReadAllBytes("${l}:\a long file name.bin"), $d)) True
+    $o = chkdsk "${l}:"; check "$what chkdsk" $LASTEXITCODE 0
+    if ($LASTEXITCODE) { $o }
+}
+
+"--- installation"
+Start-Process $Setup /S -Wait
+check "installed" (Test-Path $exe) True
+$key = 'HKLM:\SOFTWARE\VolFormat\FileSystems'
+function add($name, $dll, $sizes) {
+    New-Item "$key\$name" -Force | Out-Null
+    Set-ItemProperty "$key\$name" Library $dll; Set-ItemProperty "$key\$name" BlockSizes $sizes
+    Set-ItemProperty "$key\$name" LabelMax 16 -Type DWord
+}
+add SampleFS $Sample '4096 8192'
+foreach ($v in 2, 3, 4) { add "ext$v" $Ext '1024 2048 4096' }
+
+$w = (Get-Location).Path
+"--- 100 GB, MBR"
+make "$w\big.vhdx" 102400 mbr X
+$item = (New-Object -ComObject Shell.Application).NameSpace(17).ParseName('X:\')
+$verb = $item.Verbs() | ? { $_.Name -like 'Format (more*' }
+check "right-click menu" $verb.Name 'Format (more file systems)...'
+$verb.DoIt(); Start-Sleep 3
+$script:app = Get-Process VolFormat -ErrorAction SilentlyContinue | select -First 1
+check "started from the menu" ($null -ne $app) True
+check "drive from the menu" (current $DRIVE) 'X:*'
+check "file systems" ((items $FS) -join ' ') 'NTFS exFAT FAT32 ext2 ext3 ext4 SampleFS'
+check "no system drive" ((items $DRIVE) -like 'C:*').Count 0
+[void][UI]::SetForegroundWindow((main)); Start-Sleep 1; shot window
+"files: $((items $DRIVE) -join '; ')"
+check "answer no" (run FAT32 0 X @(7)) 'ALL DATA*'
+check "FAT32" (run FAT32 0 'big disk') '*Format complete.'
+use FAT32 X FAT32 'BIG DISK' 32768
+check "FAT32 size" ([math]::Round((Get-Volume X).Size / 1GB)) 100
+check "FAT32 partition type" (Get-Partition -DriveLetter X).MbrType 12
+check "bad label" (run FAT32 0 'a/b') '*characters that this file system*'
+check "too many clusters" (run FAT32 0 X @(6)) '*Format complete.'
+check "exFAT" (run exFAT 1048576 'Label') '*Format complete.'
+use exFAT X exFAT Label 1048576
+check "NTFS" (run NTFS 2097152 'A longer label for NTFS') '*Format complete.'
+use NTFS X NTFS 'A longer label for NTFS' 2097152
+check "current file system" (current $FS) NTFS
+
+"--- volume in use"
+$h = [IO.File]::Open("X:\open.txt", 'Create', 'ReadWrite', 'ReadWrite')
+check "in use, no" (run FAT32 0 A @(6, 7)) '*Dismount and format it anyway?'
+check "still NTFS" (Get-Volume X).FileSystem NTFS
+check "in use, FAT32" (run FAT32 0 A @(6, 6)) '*anyway? | Format complete.'
+try { $h.Close() } catch { }
+$h = [IO.File]::Open("X:\open.txt", 'Create', 'ReadWrite', 'ReadWrite')
+check "in use, NTFS" (run NTFS 0 B @(6, 6)) '*anyway? | Format complete.'
+try { $h.Close() } catch { }
+use NTFS X NTFS B 4096
+
+"--- cancel"
+foreach ($f in 'FAT32', 'NTFS') {
+    pick $FS $f; [void][UI]::SendMessageW([UI]::GetDlgItem((main), $QUICK), 0xF1, [IntPtr]0, [IntPtr]0)
+    press (main) 1; for ($i = 0; $i -lt 50 -and !(box); $i++) { Start-Sleep -Milliseconds 100 }
+    press (box) 6; Start-Sleep 2; if ($f -eq 'FAT32') { shot running }; press (main) 2
+    for ($i = 0; $i -lt 600; $i++) { Start-Sleep -Milliseconds 100; if ([UI]::IsWindowEnabled([UI]::GetDlgItem((main), 1))) { break } }
+    check "cancel $f" ([UI]::Text([UI]::GetDlgItem((main), $STATUS))) 'Cancelled.*'
+}
+close-app; drop "$w\big.vhdx"; Remove-Item "$w\big.vhdx"
+
+"--- the largest FAT32 volume, GPT"
+make "$w\max.vhdx" 2097140 gpt X
+start-app X:
+check "FAT32" (run FAT32 0 MAX) '*Format complete.'
+use "FAT32 2 TB" X FAT32 MAX 32768
+"size: $((Get-Volume X).Size)"
+close-app; drop "$w\max.vhdx"; Remove-Item "$w\max.vhdx"
+
+"--- 20 TB"
+make "$w\huge.vhdx" 20971520 gpt X
+start-app X:
+check "FAT32 refused" (run FAT32 0 X) '*too large for this file system*'
+check "exFAT" (run exFAT 0 HUGE) '*Format complete.'
+use "exFAT 20 TB" X exFAT HUGE
+check "NTFS" (run NTFS 0 HUGE) '*Format complete.'
+use "NTFS 20 TB" X NTFS HUGE
+close-app; drop "$w\huge.vhdx"; Remove-Item "$w\huge.vhdx"
+
+"--- filesystems of libraries, checked on Linux afterwards"
+foreach ($f in 'ext2', 'ext3', 'ext4', 'SampleFS', 'FAT32') {
+    $file = "$Out\$f.vhd"
+    make $file 300 mbr X fixed
+    start-app X:
+    check "$f too small" (run FAT32 32768 X) '*too small for this file system*'
+    check "$f" (run $f 0 TEST) '*Format complete.'
+    close-app; drop $file
+}
+
+"--- Linux partition without a drive letter"
+make "$w\linux.vhdx" 1000 gpt X
+$p = Get-Partition -DriveLetter X
+$sb = New-Object Text.StringBuilder 512
+Add-Type -MemberDefinition '[DllImport("kernel32.dll", CharSet=CharSet.Unicode)] public static extern uint QueryDosDeviceW(string n, System.Text.StringBuilder t, uint c);' -Name K -Namespace N
+[void][N.K]::QueryDosDeviceW('X:', $sb, 512); $dev = $sb.ToString()
+dp "select vdisk file=$w\linux.vhdx" "select partition $($p.PartitionNumber)" "remove letter=X" "set id=0FC63DAF-8483-4772-8E79-3D69D8477DE4 override"
+start-app $dev
+check "device" (current $DRIVE) "$dev*"
+check "file systems" ((items $FS) -join ' ') 'FAT32 ext2 ext3 ext4 SampleFS'
+check "FAT32" (run FAT32 0 LINUX) '*Format complete.'
+close-app
+Update-Disk $p.DiskNumber
+$q = Get-Partition -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber
+check "partition type" $q.GptType '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'
+check "unique id unchanged" $q.Guid $p.Guid
+drop "$w\linux.vhdx"
+
+"--- refused drives"
+subst S: C:\Windows\Temp
+foreach ($d in 'C:', 'S:') {
+    start-app $d; check "$d" (box-text (box)) "This drive can't be formatted.*"
+    press (box) 2; [void]$app.WaitForExit(10000)
+}
+start-app; check "subst drive not in the list" ((items $DRIVE) -like 'S:*').Count 0; close-app
+subst S: /d
+
+"--- removal"
+Start-Process "$env:ProgramFiles\VolFormat\Uninstall.exe" /S -Wait; Start-Sleep 5
+check "program" (Test-Path $exe) False
+check "menu" (Test-Path HKLM:\SOFTWARE\Classes\Drive\shell\VolFormat) False
+check "file systems of drivers are kept" (Test-Path "$key\ext4") True
+
+"failed: $script:bad"
+exit $script:bad
