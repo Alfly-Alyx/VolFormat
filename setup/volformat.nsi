@@ -12,7 +12,7 @@ Unicode true
 !include "x64.nsh"
 
 !define NAME        "VolFormat"
-!define VERSION     "1.0"
+!define VERSION     "1.0.1"
 !define BUILD       "..\build\Release"
 !define UNINSTALL   "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}"
 !define MENU        "Software\Classes\Drive\shell\${NAME}"
