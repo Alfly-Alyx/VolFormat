@@ -17,7 +17,7 @@ static ULONG Number(const char *Name)
 }
 
 /* not a BOOL, to be able to return anything in the upper bytes */
-__declspec(dllexport) ULONG WINAPI ChkdskEx(PVOLCHK_STRING Volume,
+ULONG WINAPI ChkdskEx(PVOLCHK_STRING Volume,
     PVOID Message, BOOLEAN Fix, PVOLCHK_OPTIONS Options, PULONG ExitStatus)
 {
     WCHAR File[MAX_PATH], Path[MAX_PATH + 16];

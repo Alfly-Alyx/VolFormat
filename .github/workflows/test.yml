@@ -56,7 +56,7 @@ jobs:
           for %%a in (x64 x86) do (
             setlocal
             call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" %%a || exit /b 1
-            cl /nologo /MT /W3 /D_CRT_SECURE_NO_WARNINGS /LD /Fot\%%a\ /Fet\%%a\checker.dll tests\checker.c || exit /b 1
+            cl /nologo /MT /W3 /D_CRT_SECURE_NO_WARNINGS /LD /Fot\%%a\ /Fet\%%a\checker.dll tests\checker.c /link /DEF:tests\checker.def || exit /b 1
             cl /nologo /MT /W3 /D_CRT_SECURE_NO_WARNINGS /Fot\%%a\ /Fet\%%a\uraw_test.exe tests\uraw_test.c chkdsk\signature.c advapi32.lib || exit /b 1
             endlocal
           )
