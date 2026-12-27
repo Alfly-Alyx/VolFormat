@@ -10,6 +10,7 @@ liste est ouverte :
 
 - **NTFS, exFAT et FAT32** sont inclus, avec toutes leurs tailles d'unité
   d'allocation et sans la limite de 32 Go pour le FAT32.
+- **ReFS** est dans la liste si le Windows installé sait le créer.
 - **Tout driver de système de fichiers** peut ajouter les siens. Il lui faut une
   clé de registre et une DLL avec une seule fonction, voir
   [Adding a filesystem](docs/adding-a-filesystem.md) (en anglais).
@@ -44,10 +45,12 @@ Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
 | NTFS | 512 octets à 2 Mo | 2^32 - 1 unités d'allocation |
 | exFAT | 512 octets à 32 Mo | 2^32 - 11 unités d'allocation |
 | FAT32 | 512 octets à 64 Ko | 2 To, ou 16 To avec des secteurs de 4096 octets |
+| ReFS | 4 Ko ou 64 Ko | 35 Po |
 
 - Le FAT32 demande au moins 65525 unités d'allocation, soit environ 33 Mo.
 - NTFS et exFAT sont créés par Windows lui-même (`fmifs.dll`). Pour NTFS, les
   unités de plus de 64 Ko demandent Windows 10 version 1709 ou plus récent.
+- ReFS est créé par la commande `format` de Windows. Il demande environ 1,1 Go.
 
 ### Ce que VolFormat ne fait pas
 
@@ -61,10 +64,18 @@ Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
 - Il ne peut pas annuler un formatage terminé. Un formatage interrompu laisse un
   volume à reformater.
 - FAT12, FAT16 et UDF ne sont pas inclus.
+- ReFS n'apparaît que dans les éditions de Windows qui savent le créer : Windows
+  Server, Entreprise et Pro pour les stations de travail. VolFormat le lit dans
+  la licence de Windows et ne la contourne pas. Il ne crée pas de Dev Drive.
+- ReFS n'est pas proposé pour les disques USB, les clés USB et les cartes
+  mémoire. Windows ne le prend pas en charge sur ces supports et [refusera de le
+  monter](https://support.microsoft.com/help/5130741).
+- Un volume ReFS créé par un Windows récent peut être illisible sous un Windows
+  plus ancien.
 - La liste ne montre que les disques locaux qui ont une lettre : pas de lecteur
   réseau, de CD, de DVD ni de lettre créée par `subst`. Un volume sans lettre
-  peut être indiqué par `VolFormat \Device\HarddiskVolume3`, mais pas pour NTFS
-  et exFAT, que Windows ne formate que par leur lettre.
+  peut être indiqué par `VolFormat \Device\HarddiskVolume3`, mais pas pour NTFS,
+  exFAT et ReFS, que Windows ne formate que par leur lettre.
 - Le système de fichiers et ses options se choisissent seulement dans la fenêtre,
   pas en ligne de commande. La fenêtre est uniquement en anglais.
 - Il demande les droits d'administrateur.
@@ -72,14 +83,14 @@ Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
   Le formatage complet en FAT32 réécrit tout le volume, mais ne recherche pas les
   secteurs défectueux.
 - Windows Server 2025 et Windows 11 refusent le formatage complet d'un volume à
-  allocation dynamique (« thinly provisioned »), comme un disque virtuel VHDX.
-  Ce refus vient de Windows, sa commande `format` fait de même. Il faut alors
-  utiliser « Quick Format ».
+  allocation dynamique (« thinly provisioned »), comme un disque virtuel, en
+  NTFS et en ReFS. Ce refus vient de Windows, sa commande `format` fait de même.
+  Il faut alors utiliser « Quick Format ».
 - Pendant un formatage, la veille automatique est bloquée, mais pas celle que
   l'utilisateur lance ou que déclenche la fermeture du capot.
 - Si le disque a été échangé après la confirmation, VolFormat refuse de le
-  formater. Pour NTFS et exFAT, un très court instant n'est pas couvert, entre ce
-  contrôle et le début de la fonction de Windows.
+  formater. Pour NTFS, exFAT et ReFS, un très court instant n'est pas couvert,
+  entre ce contrôle et le début de la fonction de Windows.
 
 **La version 1.0.1**, celle qui est publiée, n'a pas ces deux dernières
 protections : elle ne revérifie pas le disque après la confirmation, et
@@ -91,12 +102,14 @@ corrigés dans le code source, mais pas encore publiés.
 Les essais automatiques tournent sous Windows Server 2022 (x64) avec des disques
 virtuels. Ils ne couvrent pas :
 
-- Windows 10, Windows 11 et les autres versions de Windows Server
+- Windows 10, Windows 11 et les autres versions de Windows Server. ReFS a aussi
+  été essayé sous Windows Server 2025 et Windows 11 Entreprise, mais pas sous les
+  éditions qui ne savent pas le créer
 - les vrais disques, les clés USB et les lecteurs de cartes
 - les versions x86 et ARM64, qui sont seulement compilées
 - sous Windows, les disques avec des secteurs de 4096 octets, et un formatage
-  complet mené jusqu'au bout. Pour le FAT32, les deux sont testés sous Linux avec
-  des fichiers image.
+  complet mené jusqu'au bout, sauf pour ReFS. Pour le FAT32, les deux sont
+  testés sous Linux avec des fichiers image.
 
 L'installateur n'est pas signé, Windows peut afficher un avertissement.
 

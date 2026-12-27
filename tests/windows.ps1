@@ -149,7 +149,7 @@ $script:app = Get-Process VolFormat -ErrorAction SilentlyContinue | select -Firs
 check "started from the menu" ($null -ne $app) True
 check "window title" ([UI]::Text((main))) VolFormat
 check "drive from the menu" (current $idDrive) 'X:*'
-check "file systems" ((items $idFs) -join ' ') 'NTFS exFAT FAT32 ext2 ext3 ext4 SampleFS'
+check "file systems" ((items $idFs) -join ' ') 'NTFS exFAT FAT32 ReFS ext2 ext3 ext4 SampleFS'
 check "no system drive" @(@(items $idDrive) -like 'C:*').Count 0
 [void][UI]::SetForegroundWindow((main)); Start-Sleep 1; shot window
 check "answer no" (run FAT32 0 X @(7)) 'ALL DATA*X: * Msft Virtual Disk Format it as FAT32?'
@@ -186,7 +186,7 @@ foreach ($f in 'FAT32', 'exFAT') {
 }
 
 "--- cancel"
-foreach ($f in 'FAT32', 'NTFS') {
+foreach ($f in 'FAT32', 'NTFS', 'ReFS') {
     pick $idFs $f; [void][UI]::SendMessageW([UI]::GetDlgItem((main), $idQuick), 0xF1, [IntPtr]0, [IntPtr]0)
     press (main) 1; for ($i = 0; $i -lt 50 -and !(box); $i++) { Start-Sleep -Milliseconds 100 }
     press (box) 6; Start-Sleep 2; if ($f -eq 'FAT32') { shot running }
@@ -233,6 +233,35 @@ use "exFAT 20 TB" X exFAT HUGE
 check "NTFS" (run NTFS 0 HUGE) '*Format complete.'
 use "NTFS 20 TB" X NTFS HUGE
 close-app; drop "$w\huge.vhdx"; Remove-Item "$w\huge.vhdx"
+
+"--- ReFS"
+make "$w\refs.vhdx" 10240 gpt X
+start-app X:
+check "default file system" (current $idFs) NTFS
+check "ReFS" (run ReFS 0 'a/b "c" & d') '*Format complete.'
+use "ReFS" X ReFS 'a/b "c" & d' 4096
+check "current file system" (current $idFs) ReFS
+check "ReFS, no label" (run ReFS 65536 '') '*Format complete.'
+use "ReFS, no label" X ReFS '' 65536
+foreach ($f in 'NTFS', 'exFAT', 'FAT32') {
+    check "$f over ReFS" (run $f 0 OLD) '*Format complete.'
+    use "$f over ReFS" X $f OLD
+    check "ReFS over $f" (run ReFS 0 NEW) '*Format complete.'
+    use "ReFS over $f" X ReFS NEW
+}
+$h = [IO.File]::Open("X:\open.txt", 'Create', 'ReadWrite', 'ReadWrite')
+check "in use, no" (run ReFS 0 A @(6, 7)) '*Dismount and format it anyway?'
+check "still the old volume" (Get-Volume X).FileSystemLabel NEW
+check "in use, ReFS" (run ReFS 0 FORCED @(6, 6)) '*anyway? | Format complete.'
+try { $h.Close() } catch { }
+use "in use, ReFS" X ReFS FORCED
+check "ReFS, all sectors" (run ReFS 0 FULL @(6) 0) '*Format complete.'
+use "ReFS, all sectors" X ReFS FULL
+close-app; drop "$w\refs.vhdx"; Remove-Item "$w\refs.vhdx"
+make "$w\refs.vhdx" 400 mbr X
+start-app X:
+check "ReFS too small" (run ReFS 0 X) '*too small for this file system*'
+close-app; drop "$w\refs.vhdx"; Remove-Item "$w\refs.vhdx"
 
 "--- filesystems of libraries, checked on Linux afterwards"
 foreach ($f in 'ext2', 'ext3', 'ext4', 'SampleFS', 'FAT32') {

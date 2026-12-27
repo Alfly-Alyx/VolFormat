@@ -3,8 +3,8 @@
  *
  * Windows has a fixed list of filesystems in its own format dialog. This
  * program has NTFS, exFAT and FAT32 without the restrictions of that dialog,
- * and the filesystems that drivers have added to the registry, see
- * sdk/volfmt.h.
+ * ReFS where Windows can create it, and the filesystems that drivers have
+ * added to the registry, see sdk/volfmt.h.
  *
  * Usage: VolFormat [X: | \Device\...]
  */
@@ -14,6 +14,7 @@
 #include <winioctl.h>
 #include <commctrl.h>
 #include <shlobj.h>
+#include <slpublic.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,6 +56,13 @@ static const FILESYSTEM OwnFileSystems[] = {
         {512, 1 * KB, 2 * KB, 4 * KB, 8 * KB, 16 * KB, 32 * KB, 64 * KB, 0},
         11}
 };
+
+/*
+ * Created by the format command of Windows. Its function in fmifs.dll fails
+ * for ReFS in Windows 11 and Server 2025, but not always.
+ */
+static const FILESYSTEM ReFS =
+    {L"ReFS", L"", NULL, {4 * KB, 64 * KB, 0}, 32};
 
 static FILESYSTEM   FileSystems[MAX_FILESYSTEMS];
 static int          FileSystemCount;
@@ -171,6 +179,15 @@ static void ReadFileSystems(REGSAM View)
     RegCloseKey(List);
 }
 
+/* only some editions of Windows can create ReFS, the license says which */
+static BOOL WindowsHasReFS(void)
+{
+    DWORD Enabled = 0;
+
+    return SUCCEEDED(SLGetWindowsInformationDWORD(L"FileSystems-ReFs-Enabled",
+                                                  &Enabled)) && Enabled;
+}
+
 static void LoadFileSystems(void)
 {
     int i;
@@ -178,6 +195,9 @@ static void LoadFileSystems(void)
     /* the first one with a name wins, so ours can't be replaced */
     for (i = 0; i < (int)ARRAYSIZE(OwnFileSystems); i++) {
         AddFileSystem(&OwnFileSystems[i]);
+    }
+    if (WindowsHasReFS()) {
+        AddFileSystem(&ReFS);
     }
     ReadFileSystems(KEY_WOW64_64KEY);
     ReadFileSystems(KEY_WOW64_32KEY);
@@ -319,6 +339,56 @@ static BOOL CanFormat(WCHAR Letter)
         return FALSE;
     }
     return !IsSystemVolume(Name);
+}
+
+/*
+ * TRUE for a drive that can be taken out, like a USB disk. Those have the type
+ * of a fixed drive, but Windows doesn't support ReFS on them and refuses to
+ * mount it: https://support.microsoft.com/help/5130741
+ */
+static BOOL IsRemovable(WCHAR Letter)
+{
+    WCHAR                       Root[] = L"X:\\", Name[] = L"\\??\\X:";
+    STORAGE_PROPERTY_QUERY      Property = {StorageDeviceProperty,
+                                            PropertyStandardQuery};
+    STORAGE_DEVICE_DESCRIPTOR   Device;
+    HANDLE                      Handle;
+    DWORD                       Bytes;
+    BOOL                        Removable = FALSE;
+
+    Root[0] = Name[4] = Letter;
+    if (GetDriveTypeW(Root) == DRIVE_REMOVABLE) {
+        return TRUE;
+    }
+
+    /* volumes on several disks don't answer */
+    Handle = OpenVolume(Name);
+    if (Handle != INVALID_HANDLE_VALUE) {
+        if (DeviceIoControl(Handle, IOCTL_STORAGE_QUERY_PROPERTY,
+                            &Property, sizeof(Property),
+                            &Device, sizeof(Device), &Bytes, NULL) &&
+            Bytes >= RTL_SIZEOF_THROUGH_FIELD(STORAGE_DEVICE_DESCRIPTOR,
+                                              BusType)) {
+            Removable = Device.RemovableMedia ||
+                        Device.BusType == BusTypeUsb ||
+                        Device.BusType == BusType1394 ||
+                        Device.BusType == BusTypeSd ||
+                        Device.BusType == BusTypeMmc;
+        }
+        CloseHandle(Handle);
+    }
+    return Removable;
+}
+
+/* TRUE if the filesystem can be used for the drive, 0 is without a letter */
+static BOOL CanUse(const FILESYSTEM *Fs, WCHAR Letter)
+{
+    if (Fs->Library[0] || Fs->Function) {
+        return TRUE;
+    }
+    /* Windows can only format volumes that have a drive letter */
+    return Letter && (lstrcmpiW(Fs->Name, ReFS.Name) != 0 ||
+                      !IsRemovable(Letter));
 }
 
 static ULONGLONG VolumeSize(PCWSTR Name)
@@ -475,6 +545,26 @@ static void DiskModel(PWSTR Text, size_t Count)
     AddDeviceText(Text, Count, Out.Data, Bytes, Out.Device.ProductIdOffset);
 }
 
+/*
+ * TRUE for a disk that only takes space for what is written, like most virtual
+ * disks. Windows 11 and Server 2025 refuse a full format with NTFS and ReFS
+ * on those.
+ */
+static BOOL IsThin(void)
+{
+    STORAGE_PROPERTY_QUERY              Property;
+    DEVICE_LB_PROVISIONING_DESCRIPTOR   Out;
+    DWORD                               Bytes;
+
+    memset(&Property, 0, sizeof(Property));
+    Property.PropertyId = StorageDeviceLBProvisioningProperty;
+    Property.QueryType = PropertyStandardQuery;
+    memset(&Out, 0, sizeof(Out));
+    return DeviceIoControl(Target, IOCTL_STORAGE_QUERY_PROPERTY,
+                           &Property, sizeof(Property), &Out, sizeof(Out),
+                           &Bytes, NULL) && Out.ThinProvisioningEnabled;
+}
+
 /* sets Volume and VolumeLetter */
 static BOOL RememberVolume(WCHAR Letter)
 {
@@ -615,6 +705,108 @@ static BOOLEAN WINAPI FmifsCallback(int Command, ULONG Action, PVOID Data)
     return TRUE;
 }
 
+/*
+ * reads what the format command prints, like "\r10 percent completed." in the
+ * language of Windows. Number is the one at the start of the line, or -1.
+ */
+static void ReadProgress(HANDLE Pipe, int *Number)
+{
+    char    Text[256];
+    DWORD   Bytes, i;
+
+    while (PeekNamedPipe(Pipe, NULL, 0, NULL, &Bytes, NULL) && Bytes &&
+           ReadFile(Pipe, Text, sizeof(Text), &Bytes, NULL)) {
+        for (i = 0; i < Bytes; i++) {
+            if (Text[i] == '\r' || Text[i] == '\n') {
+                *Number = 0;
+            } else if (*Number >= 0 && Text[i] >= '0' && Text[i] <= '9') {
+                *Number = *Number * 10 + (Text[i] - '0');
+                if (*Number > 100) {
+                    *Number = -1;
+                }
+            } else if (*Number != 0 || Text[i] != ' ') {
+                /* not the start of a size like "5.8 GB" */
+                if (*Number > 0 && (Text[i] == ' ' || Text[i] == '%')) {
+                    Request.Progress(Request.Context, *Number);
+                }
+                *Number = -1;
+            }
+        }
+    }
+}
+
+static DWORD FormatWithCommand(void)
+{
+    WCHAR               Path[MAX_PATH], Command[MAX_PATH + 64];
+    WCHAR               Root[] = L"X:\\";
+    SECURITY_ATTRIBUTES Inherit = {sizeof(Inherit), NULL, TRUE};
+    STARTUPINFOW        Startup = {sizeof(Startup)};
+    PROCESS_INFORMATION Process = {0};
+    HANDLE              Read, Write;
+    DWORD               rc, Code = 1;
+    int                 Number = -1;
+
+    if (!GetSystemDirectoryW(Path, MAX_PATH - 16)) {
+        return GetLastError();
+    }
+    lstrcatW(Path, L"\\format.com");
+    /* the label is set afterwards, there is no way to quote all characters */
+    swprintf(Command, ARRAYSIZE(Command),
+             L"\"%ls\" %lc: /FS:ReFS /V:ReFS /Y%ls", Path, VolumeLetter,
+             Request.Flags & VOLFMT_QUICK ? L" /Q" : L"");
+    if (Request.BlockSize) {
+        swprintf(Command + wcslen(Command), 16, L" /A:%luK",
+                 Request.BlockSize / KB);
+    }
+
+    if (!CreatePipe(&Read, &Write, &Inherit, 0)) {
+        return GetLastError();
+    }
+    SetHandleInformation(Read, HANDLE_FLAG_INHERIT, 0);
+    Startup.dwFlags = STARTF_USESTDHANDLES;
+    Startup.hStdOutput = Startup.hStdError = Write;
+
+    /* it only takes the drive letter, so look at the last moment */
+    rc = CheckVolume();
+    if (rc == ERROR_SUCCESS &&
+        !CreateProcessW(Path, Command, NULL, NULL, TRUE, CREATE_NO_WINDOW,
+                        NULL, NULL, &Startup, &Process)) {
+        rc = GetLastError();
+    }
+    CloseHandle(Write);
+    if (rc) {
+        CloseHandle(Read);
+        return rc;
+    }
+
+    while (WaitForSingleObject(Process.hProcess, 200) == WAIT_TIMEOUT) {
+        ReadProgress(Read, &Number);
+        if (Cancelled) {
+            TerminateProcess(Process.hProcess, 1);
+            WaitForSingleObject(Process.hProcess, INFINITE);
+            rc = ERROR_CANCELLED;
+            break;
+        }
+    }
+    GetExitCodeProcess(Process.hProcess, &Code);
+    CloseHandle(Process.hThread);
+    CloseHandle(Process.hProcess);
+    CloseHandle(Read);
+
+    if (rc == ERROR_SUCCESS && Code != 0) {
+        /* Windows 11 needs a little more than 1 GB, Server 2022 less */
+        rc = VolumeSize(Volume) < 1100ULL * MB ? ERROR_DISK_FULL :
+             ERROR_GEN_FAILURE;
+    }
+    if (rc == ERROR_SUCCESS) {
+        Root[0] = VolumeLetter;
+        if (!SetVolumeLabelW(Root, Label[0] ? Label : NULL)) {
+            rc = GetLastError();
+        }
+    }
+    return rc;
+}
+
 static DWORD FormatWithWindows(void)
 {
     WCHAR           Path[MAX_PATH], Root[] = L"X:\\";
@@ -624,7 +816,7 @@ static DWORD FormatWithWindows(void)
     DWORD           rc;
 
     /*
-     * FormatEx can't be told if it may dismount a volume that is in use. Find
+     * Windows can't be told if it may dismount a volume that is in use. Find
      * out here, this also closes the open files with VOLFMT_FORCE.
      */
     rc = VolumeAcquire(&Request, &Access);
@@ -632,6 +824,10 @@ static DWORD FormatWithWindows(void)
         return rc;
     }
     VolumeRelease(&Request, &Access);
+
+    if (lstrcmpiW(FileSystem->Name, ReFS.Name) == 0) {
+        return FormatWithCommand();
+    }
 
     if (!GetSystemDirectoryW(Path, MAX_PATH - 16)) {
         return GetLastError();
@@ -716,6 +912,10 @@ static DWORD WINAPI FormatThread(LPVOID Parameter)
         rc = FormatWithLibrary();
     } else {
         rc = FormatWithWindows();
+        if (rc == ERROR_GEN_FAILURE && !(Request.Flags & VOLFMT_QUICK) &&
+            IsThin()) {
+            rc = ERROR_INVALID_FLAGS;
+        }
     }
 
     /* otherwise a former Linux partition gets no drive letter */
@@ -832,7 +1032,6 @@ static void ShowInfo(void)
     SetDlgItemTextW(Dialog, IDC_INFO, Text);
 }
 
-/* Windows can only format volumes that have a drive letter */
 static void OnSelectDrive(void)
 {
     HWND List = GetDlgItem(Dialog, IDC_FS);
@@ -850,8 +1049,7 @@ static void OnSelectDrive(void)
 
     ComboBox_ResetContent(List);
     for (i = 0; i < FileSystemCount; i++) {
-        if (SelectedLetter() || FileSystems[i].Library[0] ||
-            FileSystems[i].Function) {
+        if (CanUse(&FileSystems[i], SelectedLetter())) {
             Index = (int)SendMessageW(List, CB_ADDSTRING, 0,
                                       (LPARAM)FileSystems[i].Name);
             ComboBox_SetItemData(List, Index, i);
@@ -909,6 +1107,12 @@ static void OnStart(void)
                 L"Windows needs this volume, it can't be formatted.");
         return;
     }
+    if (!CanUse(FileSystem, Letter)) {
+        ForgetVolume();
+        Message(MB_OK | MB_ICONERROR,
+                L"This file system can't be used on this drive.");
+        return;
+    }
 
     /* describe it again, the media could have been changed */
     DescribeVolume(Letter, Name, Info, ARRAYSIZE(Info));
@@ -962,6 +1166,11 @@ static PCWSTR ErrorText(DWORD rc)
         return L"The start of the partition is not a multiple of the "
                L"allocation unit size, what Windows needs on this type of "
                L"disk. Select a smaller size.";
+    case ERROR_GEN_FAILURE:
+        return L"Windows could not create the file system.";
+    case ERROR_INVALID_FLAGS:
+        return L"Windows only allows a quick format on this type of disk. "
+               L"Select \"Quick Format\" and start again.";
     case ERROR_LABEL_TOO_LONG:
         return L"The volume label is too long.";
     case ERROR_INVALID_NAME:

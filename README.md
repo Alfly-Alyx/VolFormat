@@ -9,6 +9,7 @@ add its own filesystem there. VolFormat is a separate program with an open list:
 
 - **NTFS, exFAT and FAT32** are included, with all their allocation unit sizes
   and without the 32 GB limit for FAT32.
+- **ReFS** is in the list if the installed Windows can create it.
 - **Any filesystem driver** can add its filesystems. This takes a registry key
   and a DLL with one function, see
   [Adding a filesystem](docs/adding-a-filesystem.md).
@@ -41,10 +42,12 @@ These are the limits of the filesystems, VolFormat adds none:
 | NTFS | 512 bytes to 2 MB | 2^32 - 1 allocation units |
 | exFAT | 512 bytes to 32 MB | 2^32 - 11 allocation units |
 | FAT32 | 512 bytes to 64 KB | 2 TB, or 16 TB on disks with sectors of 4096 bytes |
+| ReFS | 4 KB or 64 KB | 35 PB |
 
 - FAT32 needs at least 65525 allocation units, this is about 33 MB.
 - NTFS and exFAT are created by Windows itself (`fmifs.dll`). Units over 64 KB
   for NTFS need Windows 10 version 1709 or later.
+- ReFS is created by the `format` command of Windows. It needs about 1.1 GB.
 
 ### What VolFormat does not do
 
@@ -56,9 +59,16 @@ These are the limits of the filesystems, VolFormat adds none:
 - It can't undo a format. A cancelled format leaves a volume that must be
   formatted again.
 - FAT12, FAT16 and UDF are not included.
+- ReFS only appears in editions of Windows that can create it: Windows Server,
+  Enterprise and Pro for Workstations. VolFormat reads this from the license of
+  Windows and does not work around it. A Dev Drive can't be created.
+- ReFS is not offered for USB disks, USB sticks and memory cards. Windows does
+  not support it there and [will refuse to mount
+  it](https://support.microsoft.com/help/5130741).
+- A ReFS volume created by a recent Windows can be unreadable in an older one.
 - The list only has local disks with a drive letter: no network drives, CDs,
   DVDs or letters made with `subst`. A volume without a letter can be given as
-  `VolFormat \Device\HarddiskVolume3`, but not for NTFS and exFAT, because
+  `VolFormat \Device\HarddiskVolume3`, but not for NTFS, exFAT and ReFS, because
   Windows only formats them by letter.
 - The filesystem and its options can only be selected in the window, not on the
   command line. The window is in English only.
@@ -66,13 +76,13 @@ These are the limits of the filesystems, VolFormat adds none:
 - "Quick Format" does not erase the old files, they can be recovered. The full
   format of FAT32 overwrites the volume, but does not look for bad sectors.
 - Windows Server 2025 and Windows 11 refuse the full format of a thinly
-  provisioned volume, like a VHDX virtual disk. This comes from Windows, its
-  `format` command does the same. Use "Quick Format" there.
+  provisioned volume, like a virtual disk, with NTFS and ReFS. This comes from
+  Windows, its `format` command does the same. Use "Quick Format" there.
 - During a format, automatic sleep is blocked, but not sleep that the user
   starts or that closing the lid starts.
 - If the drive was exchanged after the confirmation, VolFormat refuses to format
-  it. For NTFS and exFAT a very short moment is not covered, between this check
-  and the start of the function in Windows.
+  it. For NTFS, exFAT and ReFS a very short moment is not covered, between this
+  check and the start of the function in Windows.
 
 **Version 1.0.1**, the published one, does not have the last two protections: it
 does not check the drive again after the confirmation, and the computer can go
@@ -84,11 +94,13 @@ released yet.
 The automatic tests run on Windows Server 2022 (x64) with virtual disks. They
 don't cover:
 
-- Windows 10, Windows 11 and other versions of Windows Server
+- Windows 10, Windows 11 and other versions of Windows Server. ReFS was also
+  tried on Windows Server 2025 and Windows 11 Enterprise, but not on editions
+  that can't create it
 - real disks, USB sticks and card readers
 - the x86 and ARM64 versions, they are only compiled
-- in Windows, disks with sectors of 4096 bytes, and a full format until its end.
-  For FAT32, both are tested on Linux with image files.
+- in Windows, disks with sectors of 4096 bytes, and a full format until its end,
+  except for ReFS. For FAT32, both are tested on Linux with image files.
 
 The installation program is not signed, Windows can show a warning.
 
