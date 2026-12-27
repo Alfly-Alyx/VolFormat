@@ -8,8 +8,9 @@
  * see volchk.h. It never writes to a volume itself, and calls nothing unless
  * exactly one library fits.
  *
- * The 32-bit chkdsk of a 64-bit Windows can't load the libraries of the
- * drivers. The x86 version of this file only says so there.
+ * The x86 version is only for a 32-bit Windows. It must not be installed for
+ * the 32-bit chkdsk of a 64-bit one, which can't load the libraries of the
+ * drivers. Without it that chkdsk says that it is not available.
  */
 
 #include <windows.h>
@@ -351,7 +352,7 @@ BOOL WINAPI ChkdskEx(PVOLCHK_STRING Volume, PVOID Message, BOOLEAN Fix,
     CHECKER         Checker;
     HMODULE         Module = NULL;
     ULONG           Status;
-    BOOL            Wow64 = FALSE, Result;
+    BOOL            Result;
     DWORD           rc;
 
     if (ExitStatus == NULL) {
@@ -359,12 +360,6 @@ BOOL WINAPI ChkdskEx(PVOLCHK_STRING Volume, PVOID Message, BOOLEAN Fix,
     }
     *ExitStatus = VOLCHK_FAILED;
 
-    if (IsWow64Process(GetCurrentProcess(), &Wow64) && Wow64) {
-        Print(L"The 32-bit chkdsk can't check this file system. Use the "
-              L"64-bit one,\r\nfrom a 64-bit command prompt.\r\n");
-        SetLastError(ERROR_NOT_SUPPORTED);
-        return FALSE;
-    }
     if (Volume == NULL || Volume->String == NULL) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
@@ -387,6 +382,11 @@ BOOL WINAPI ChkdskEx(PVOLCHK_STRING Volume, PVOID Message, BOOLEAN Fix,
     Result = (BYTE)Function(Volume, Message, Fix, Options, ExitStatus) != 0;
     rc = GetLastError();
     FreeLibrary(Module);
+
+    /* chkdsk only looks at the status, a failure must not look like success */
+    if (!Result || *ExitStatus > VOLCHK_FAILED) {
+        *ExitStatus = VOLCHK_FAILED;
+    }
     SetLastError(rc);
 
     return Result;

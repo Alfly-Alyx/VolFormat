@@ -352,6 +352,10 @@ static void TestAnswers(void)
     Run("errors left", "CHECKER a.dll", TRUE, 3, 0);
     Answer("0xCCCCCC00", "3", "5");
     Run("BOOLEAN, false", "CHECKER a.dll", FALSE, 3, 5);
+    Answer("0", "0", "5");
+    Run("failed, status not set", "CHECKER a.dll", FALSE, 3, 5);
+    Answer("1", "4000000000", "0");
+    Run("status out of range", "CHECKER a.dll", TRUE, 3, 0);
     Answer("0xCCCCCC01", "0", "0");
     Run("BOOLEAN, true", "CHECKER a.dll", TRUE, 0, 0);
     Clear();
@@ -408,18 +412,6 @@ int wmain(int Count, WCHAR **Args)
     CopyFileW(Args[2], B, FALSE);
     Clear();
 
-    if (sizeof(void *) == 4) {
-        BOOL Wow64 = FALSE;
-        IsWow64Process(GetCurrentProcess(), &Wow64);
-        if (Wow64) {
-            Add(L"test1", A, XFS);
-            Volume("0:58465342", AREA);
-            Refused("32-bit chkdsk", ERROR_NOT_SUPPORTED);
-            Clear();
-            printf("failed: %d\n", Bad);
-            return Bad != 0;
-        }
-    }
     TestSyntax();
     TestFilesystems();
     TestRegistration();

@@ -41,7 +41,6 @@ put 0 58465342
 run "without uraw.dll" 3 "RAW"
 
 Copy-Item "$Build\x64\uraw.dll" $env:SystemRoot\System32
-Copy-Item "$Build\x86\uraw.dll" $env:SystemRoot\SysWOW64
 
 run "nothing registered" 3 "No installed driver"
 add one "$dir\one.dll" '0:58465342'
@@ -55,7 +54,8 @@ foreach ($s in 1, 2, 3) { $env:CHECKER_STATUS = "$s"; run "status $s" $s "CHECKE
 $env:CHECKER_RESULT = '0'; $env:CHECKER_ERROR = '5'
 run "driver fails" 3 "CHECKER one.dll" /f
 $env:CHECKER_RESULT = '1'; $env:CHECKER_STATUS = '0'; $env:CHECKER_ERROR = '0'
-run "32-bit chkdsk" 3 "The 32-bit chkdsk" @() "$env:SystemRoot\SysWOW64\chkdsk.exe"
+run "/spotfix" 0 "CHECKER one.dll fix=1 flags=0x4000 *open=0 " /spotfix
+run "32-bit chkdsk" 3 "RAW" @() "$env:SystemRoot\SysWOW64\chkdsk.exe"
 
 put 65588 526549734572324673
 add two "$dir\two.dll" '65588:526549734572324673'

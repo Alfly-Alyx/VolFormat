@@ -52,8 +52,9 @@ typedef struct _VOLCHK_OPTIONS {
 /*
  * This is not documented by Microsoft. Returns FALSE and sets the last error
  * if the volume could not be checked, ERROR_UNRECOGNIZED_VOLUME if it has a
- * different filesystem. Only Fix allows to write, not a flag in Options. The
- * library locks the volume itself. Message is an internal object of chkdsk,
+ * different filesystem. chkdsk itself only looks at *ExitStatus, so always set
+ * it. Only Fix allows to write, not a flag in Options. The library locks the
+ * volume itself, chkdsk doesn't look if it is in use. Message is an internal object of chkdsk,
  * write the text to STD_OUTPUT_HANDLE instead.
  */
 typedef BOOL (WINAPI *VOLCHK_FUNCTION)(PVOLCHK_STRING Volume, PVOID Message,
