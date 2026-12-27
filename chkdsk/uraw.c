@@ -347,9 +347,9 @@ static DWORD LoadChecker(const CHECKER *Checker, HMODULE *Module,
 BOOL WINAPI ChkdskEx(PVOLCHK_STRING Volume, PVOID Message, BOOLEAN Fix,
                      PVOLCHK_OPTIONS Options, PULONG ExitStatus)
 {
-    VOLCHK_FUNCTION Function;
+    VOLCHK_FUNCTION Function = NULL;
     CHECKER         Checker;
-    HMODULE         Module;
+    HMODULE         Module = NULL;
     ULONG           Status;
     BOOL            Wow64 = FALSE, Result;
     DWORD           rc;
