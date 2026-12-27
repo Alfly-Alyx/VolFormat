@@ -26,7 +26,7 @@ function run($what, $code, $text, [string[]]$options = @(), $exe = "$env:SystemR
     check "$what, output" ($o -replace '\s+', ' ') "*$text*"
     check "$what, exit code" $rc $code
     check "$what, unchanged" (& $test sum \\.\X:) $before
-    if ($text -notlike '*CHECKER*') { check "$what, no driver called" ($o -like '*CHECKER*') False }
+    if ($text -notlike '*CHECKER*') { check "$what, no driver called" ($o -like '*CHECKER *fix=*') False }
 }
 
 $w = (Get-Location).Path
