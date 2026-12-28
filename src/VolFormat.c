@@ -25,6 +25,8 @@
 #define MAX_FILESYSTEMS     32
 #define MAX_BLOCK_SIZES     20
 #define NAME_LENGTH         32
+#define TIP_LENGTH          400
+#define TIP_TIMER           1
 
 #define WM_FORMAT_PROGRESS  (WM_APP + 1)
 #define WM_FORMAT_DONE      (WM_APP + 2)
@@ -35,6 +37,7 @@ typedef struct _FILESYSTEM {
     VOLFMT_FUNCTION Function;       /* not NULL: part of this program */
     ULONG   BlockSizes[MAX_BLOCK_SIZES + 1];    /* ends with 0 */
     ULONG   LabelMax;
+    WCHAR   Description[TIP_LENGTH];    /* of the driver, empty: see Tips */
 } FILESYSTEM;
 
 #define KB  1024
@@ -51,18 +54,18 @@ typedef struct _FILESYSTEM {
 static const FILESYSTEM OwnFileSystems[] = {
     {L"NTFS", L"", NULL,
         {512, 1 * KB, 2 * KB, 4 * KB, 8 * KB, 16 * KB, 32 * KB, 64 * KB,
-         128 * KB, 256 * KB, 512 * KB, 1 * MB, 2 * MB, 0}, 32},
+         128 * KB, 256 * KB, 512 * KB, 1 * MB, 2 * MB, 0}, 32, L""},
     {L"exFAT", L"", NULL,
         {512, 1 * KB, 2 * KB, 4 * KB, 8 * KB, 16 * KB, 32 * KB, 64 * KB,
          128 * KB, 256 * KB, 512 * KB, 1 * MB, 2 * MB, 4 * MB, 8 * MB,
-         16 * MB, 32 * MB, 0}, 11},
+         16 * MB, 32 * MB, 0}, 11, L""},
     {L"FAT32", L"", Fat32FormatVolume,
         {512, 1 * KB, 2 * KB, 4 * KB, 8 * KB, 16 * KB, 32 * KB, 64 * KB, 0},
-        11},
+        11, L""},
     {L"FAT", L"", NULL,
         {512, 1 * KB, 2 * KB, 4 * KB, 8 * KB, 16 * KB, 32 * KB, 64 * KB,
-         128 * KB, 256 * KB, 0}, 11},
-    {L"UDF", L"", NULL, {0}, 32}
+         128 * KB, 256 * KB, 0}, 11, L""},
+    {L"UDF", L"", NULL, {0}, 32, L""}
 };
 
 /* what Microsoft documents for FAT, a volume with more would be FAT32 */
@@ -73,7 +76,37 @@ static const FILESYSTEM OwnFileSystems[] = {
  * for ReFS in Windows 11 and Server 2025, but not always.
  */
 static const FILESYSTEM ReFS =
-    {L"ReFS", L"", NULL, {4 * KB, 64 * KB, 0}, 32};
+    {L"ReFS", L"", NULL, {4 * KB, 64 * KB, 0}, 32, L""};
+
+/*
+ * What the list explains about a filesystem, also about those that drivers
+ * add. A driver can replace the text with its own in the registry.
+ */
+static const struct {
+    PCWSTR  Name;
+    UINT    Id;
+} Tips[] = {
+    {L"NTFS",                   IDS_TIP_NTFS},
+    {L"exFAT",                  IDS_TIP_EXFAT},
+    {L"FAT32",                  IDS_TIP_FAT32},
+    {L"FAT",                    IDS_TIP_FAT},
+    {L"UDF",                    IDS_TIP_UDF},
+    {L"ReFS",                   IDS_TIP_REFS},
+    {L"ext2",                   IDS_TIP_EXT2},
+    {L"ext3",                   IDS_TIP_EXT3},
+    {L"ext4",                   IDS_TIP_EXT4},
+    {L"XFS",                    IDS_TIP_XFS},
+    {L"ReiserFS",               IDS_TIP_REISERFS},
+    {L"FATX",                   IDS_TIP_FATX},
+    {L"XTAF",                   IDS_TIP_XTAF},
+    {L"APFS",                   IDS_TIP_APFS},
+    {L"APFS case-sensitive",    IDS_TIP_APFS_CASE},
+    {L"HFS+",                   IDS_TIP_HFSPLUS},
+    {L"HFS+ journaled",         IDS_TIP_HFSPLUS_JOURNAL},
+    {L"HFSX",                   IDS_TIP_HFSX},
+    {L"HFSX journaled",         IDS_TIP_HFSX_JOURNAL},
+    {L"HFS",                    IDS_TIP_HFS}
+};
 
 static FILESYSTEM   FileSystems[MAX_FILESYSTEMS];
 static int          FileSystemCount;
@@ -96,6 +129,28 @@ static WCHAR        Label[256];
 static HANDLE       Target = INVALID_HANDLE_VALUE;
 static DWORD        TargetMedia;
 static DWORD        TargetMediaError;
+
+/* the explanation of a filesystem in the open list */
+static HWND         Tip;
+static int          TipItem = -1;           /* the item under the cursor */
+static BOOL         TipVisible;
+
+/*
+ * A text in the language of Windows, or in English, see the directory lang.
+ * Only for the thread of the window. The last 8 texts stay valid.
+ */
+static PCWSTR Str(UINT Id)
+{
+    static WCHAR    Texts[8][512];
+    static int      Next;
+    PWSTR           Text = Texts[Next];
+
+    Next = (Next + 1) % ARRAYSIZE(Texts);
+    if (!LoadStringW(GetModuleHandleW(NULL), Id, Text, ARRAYSIZE(Texts[0]))) {
+        Text[0] = 0;
+    }
+    return Text;
+}
 
 /*
  * list of filesystems
@@ -131,6 +186,34 @@ static BOOL ReadString(HKEY Key, PCWSTR Name, PWSTR Value, DWORD Count)
     }
     lstrcpynW(Value, Text, Count);
     return TRUE;
+}
+
+/* the text of the driver, if it has one in the language of Windows or at all */
+static void ReadDescription(HKEY Key, PWSTR Text, DWORD Count)
+{
+    WCHAR Name[32] = L"Description-", Languages[256], *End;
+    ULONG Number, Length = ARRAYSIZE(Languages);
+    DWORD Size = Count * sizeof(WCHAR);
+
+    /* the first one is the language of the window, like "fr-FR" */
+    if (GetThreadPreferredUILanguages(MUI_LANGUAGE_NAME |
+                                      MUI_MERGE_USER_FALLBACK, &Number,
+                                      Languages, &Length) && Number) {
+        End = wcschr(Languages, L'-');
+        if (End) {
+            *End = 0;
+        }
+        lstrcpynW(Name + wcslen(Name), Languages, 16);
+        if (RegGetValueW(Key, NULL, Name, RRF_RT_REG_SZ, NULL,
+                         Text, &Size) == ERROR_SUCCESS) {
+            return;
+        }
+    }
+    Size = Count * sizeof(WCHAR);
+    if (RegGetValueW(Key, NULL, L"Description", RRF_RT_REG_SZ, NULL,
+                     Text, &Size) != ERROR_SUCCESS) {
+        Text[0] = 0;
+    }
 }
 
 static void ReadFileSystems(REGSAM View)
@@ -182,6 +265,7 @@ static void ReadFileSystems(REGSAM View)
             Type != REG_DWORD || New.LabelMax == 0) {
             New.LabelMax = 32;
         }
+        ReadDescription(Key, New.Description, TIP_LENGTH);
         RegCloseKey(Key);
 
         AddFileSystem(&New);
@@ -476,16 +560,16 @@ static void DescribeVolume(WCHAR Letter, PCWSTR Name, PWSTR Text, size_t Count)
     ULONGLONG   Size = VolumeSize(Name) / MB;
 
     if (Size >= 10 * KB) {
-        swprintf(SizeText, ARRAYSIZE(SizeText), L"%llu GB ", Size / KB);
+        swprintf(SizeText, ARRAYSIZE(SizeText), Str(IDS_SIZE_GB), Size / KB);
     } else if (Size) {
-        swprintf(SizeText, ARRAYSIZE(SizeText), L"%llu MB ", Size);
+        swprintf(SizeText, ARRAYSIZE(SizeText), Str(IDS_SIZE_MB), Size);
     }
 
     if (Letter) {
         Root[0] = Letter;
         if (!GetVolumeInformationW(Root, VolumeLabel, MAX_PATH, NULL, NULL,
                                    NULL, Type, MAX_PATH)) {
-            lstrcpyW(Type, L"not formatted");
+            lstrcpynW(Type, Str(IDS_NOT_FORMATTED), MAX_PATH);
         }
     }
     swprintf(Text, Count, L"%ls%.32ls%ls%.32ls", SizeText, Type,
@@ -1038,7 +1122,7 @@ static void EnableControls(BOOL Enable)
     for (i = 0; i < (int)ARRAYSIZE(Ids); i++) {
         EnableWindow(GetDlgItem(Dialog, Ids[i]), Enable);
     }
-    SetDlgItemTextW(Dialog, IDCANCEL, Enable ? L"Close" : L"Cancel");
+    SetDlgItemTextW(Dialog, IDCANCEL, Str(Enable ? IDS_CLOSE : IDS_CANCEL));
 }
 
 /* add a line to the text box */
@@ -1098,10 +1182,10 @@ static void OnSelectFileSystem(void)
     int i;
 
     ComboBox_ResetContent(List);
-    SendMessageW(List, CB_ADDSTRING, 0, (LPARAM)L"Default");
+    SendMessageW(List, CB_ADDSTRING, 0, (LPARAM)Str(IDS_DEFAULT));
     ComboBox_SetItemData(List, 0, 0);
     for (i = 0; Fs && Fs->BlockSizes[i]; i++) {
-        swprintf(Text, ARRAYSIZE(Text), L"%lu bytes", Fs->BlockSizes[i]);
+        swprintf(Text, ARRAYSIZE(Text), Str(IDS_BYTES), Fs->BlockSizes[i]);
         SendMessageW(List, CB_ADDSTRING, 0, (LPARAM)Text);
         ComboBox_SetItemData(List, i + 1, Fs->BlockSizes[i]);
     }
@@ -1158,13 +1242,13 @@ static void StartFormat(void)
     Cancelled = FALSE;
     EnableControls(FALSE);
     SendDlgItemMessageW(Dialog, IDC_PROGRESS, PBM_SETPOS, 0, 0);
-    Log(L"Formatting...");
+    Log(Str(IDS_FORMATTING));
 
     Thread = CreateThread(NULL, 0, FormatThread, NULL, 0, NULL);
     if (Thread == NULL) {
         ForgetVolume();
         EnableControls(TRUE);
-        Message(MB_OK | MB_ICONERROR, L"The format could not be started.");
+        Message(MB_OK | MB_ICONERROR, Str(IDS_NOT_STARTED));
     }
 }
 
@@ -1182,26 +1266,24 @@ static void OnStart(void)
         return;
     }
     if (Index < 0 || FileSystem == NULL) {
-        Message(MB_OK | MB_ICONINFORMATION, L"Select a drive first.");
+        Message(MB_OK | MB_ICONINFORMATION, Str(IDS_SELECT_DRIVE));
         return;
     }
 
     /* first, so that all that follows is about this volume or gets refused */
     if (!RememberVolume(Letter)) {
-        Message(MB_OK | MB_ICONERROR, L"The drive can't be opened.");
+        Message(MB_OK | MB_ICONERROR, Str(IDS_NOT_OPENED));
         return;
     }
     GetVolumeName(Name, ARRAYSIZE(Name));
     if (Letter ? !CanFormat(Letter) : IsSystemVolume(Name)) {
         ForgetVolume();
-        Message(MB_OK | MB_ICONERROR,
-                L"Windows needs this volume, it can't be formatted.");
+        Message(MB_OK | MB_ICONERROR, Str(IDS_SYSTEM_VOLUME));
         return;
     }
     if (!CanUse(FileSystem, Letter)) {
         ForgetVolume();
-        Message(MB_OK | MB_ICONERROR,
-                L"This file system can't be used on this drive.");
+        Message(MB_OK | MB_ICONERROR, Str(IDS_NOT_USABLE));
         return;
     }
 
@@ -1209,9 +1291,7 @@ static void OnStart(void)
     DescribeVolume(Letter, Name, Info, ARRAYSIZE(Info));
     DiskModel(Model, ARRAYSIZE(Model));
     lstrcpynW(Drive, Letter ? Name + 4 : Name, ARRAYSIZE(Drive));
-    swprintf(Text, ARRAYSIZE(Text),
-             L"ALL DATA on this volume will be lost:\n\n%ls  %ls%ls%ls\n\n"
-             L"Format it as %ls?", Drive, Info, Model[0] ? L"\n" : L"", Model,
+    swprintf(Text, ARRAYSIZE(Text), Str(IDS_CONFIRM), Drive, Info, Model[0] ? L"\n" : L"", Model,
              FileSystem->Name);
     if (Message(MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2, Text) != IDYES) {
         ForgetVolume();
@@ -1233,10 +1313,10 @@ static void OnStart(void)
     Request.Progress = FormatProgress;
 
     SetDlgItemTextW(Dialog, IDC_LOG, L"");
-    Log(L"Drive: %ls  %ls", Drive, Info);
-    Log(L"File system: %ls", FileSystem->Name);
+    Log(Str(IDS_LOG_DRIVE), Drive, Info);
+    Log(Str(IDS_LOG_FS), FileSystem->Name);
     if (Request.BlockSize) {
-        Log(L"Allocation unit size: %lu bytes", Request.BlockSize);
+        Log(Str(IDS_LOG_BLOCK), Request.BlockSize);
     }
     StartFormat();
 }
@@ -1246,54 +1326,44 @@ static PCWSTR ErrorText(DWORD rc)
 {
     switch (rc) {
     case ERROR_INVALID_PARAMETER:
-        return L"This allocation unit size can't be used for this volume.";
+        return Str(IDS_ERROR_BLOCK);
     case ERROR_DISK_FULL:
-        return L"The volume is too small for this file system and "
-               L"allocation unit size.";
+        return Str(IDS_ERROR_SMALL);
     case ERROR_NOT_SUPPORTED:
-        return L"The volume is too large for this file system and "
-               L"allocation unit size.";
+        return Str(IDS_ERROR_LARGE);
     case ERROR_OFFSET_ALIGNMENT_VIOLATION:
-        return L"The start of the partition is not a multiple of the "
-               L"allocation unit size, what Windows needs on this type of "
-               L"disk. Select a smaller size.";
+        return Str(IDS_ERROR_ALIGNMENT);
     case ERROR_GEN_FAILURE:
-        return L"Windows could not create the file system.";
+        return Str(IDS_ERROR_WINDOWS);
     case ERROR_INVALID_FLAGS:
-        return L"Windows only allows a quick format on this type of disk. "
-               L"Select \"Quick Format\" and start again.";
+        return Str(IDS_ERROR_QUICK);
     case ERROR_LABEL_TOO_LONG:
-        return L"The volume label is too long.";
+        return Str(IDS_ERROR_LABEL_LONG);
     case ERROR_INVALID_NAME:
-        return L"The volume label has characters that this file system "
-               L"doesn't allow.";
+        return Str(IDS_ERROR_LABEL);
     case ERROR_MEDIA_CHANGED:
-        return L"The drive was removed or exchanged after the confirmation. "
-               L"Check which drive it is now before you start again.";
+        return Str(IDS_ERROR_CHANGED);
     }
     return NULL;
 }
 
 static void OnDone(DWORD rc)
 {
-    WCHAR Text[512], Error[256] = L"", Root[] = L"X:\\";
+    WCHAR Text[768], Error[256] = L"", Root[] = L"X:\\";
 
     CloseHandle(Thread);
     Thread = NULL;
 
     if (rc == ERROR_ACCESS_DENIED && !(Request.Flags & VOLFMT_FORCE)) {
         if (Message(MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
-                    L"The volume is in use by another program. It can be "
-                    L"dismounted by force, programs that have files open on "
-                    L"it will then lose access to them.\n\n"
-                    L"Dismount and format it anyway?") == IDYES) {
+                    Str(IDS_IN_USE)) == IDYES) {
             Request.Flags |= VOLFMT_FORCE;
             StartFormat();
             return;
         }
         ForgetVolume();
         EnableControls(TRUE);
-        Log(L"Not formatted, the volume is in use.");
+        Log(Str(IDS_LOG_IN_USE));
         return;
     }
 
@@ -1303,19 +1373,17 @@ static void OnDone(DWORD rc)
                         rc == ERROR_SUCCESS ? 100 : 0, 0);
 
     if (rc == ERROR_SUCCESS) {
-        Log(L"Format complete.");
-        Message(MB_OK | MB_ICONINFORMATION, L"Format complete.");
+        Log(Str(IDS_COMPLETE));
+        Message(MB_OK | MB_ICONINFORMATION, Str(IDS_COMPLETE));
     } else if (rc == ERROR_CANCELLED) {
-        Log(L"Cancelled. The volume must be formatted before it can be "
-            L"used.");
+        Log(Str(IDS_CANCELLED));
     } else {
         FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM |
                        FORMAT_MESSAGE_IGNORE_INSERTS, NULL, rc, 0,
                        Error, ARRAYSIZE(Error), NULL);
-        swprintf(Text, ARRAYSIZE(Text),
-                 L"The format failed with error %lu.\n\n%ls",
+        swprintf(Text, ARRAYSIZE(Text), Str(IDS_FAILED_WHY),
                  rc, ErrorText(rc) ? ErrorText(rc) : Error);
-        Log(L"The format failed with error %lu.", rc);
+        Log(Str(IDS_FAILED), rc);
         Message(MB_OK | MB_ICONERROR, Text);
     }
 
@@ -1329,6 +1397,196 @@ static void OnDone(DWORD rc)
     ShowInfo();
 }
 
+/*
+ * explanation of the filesystem under the cursor
+ */
+
+static PCWSTR TipText(const FILESYSTEM *Fs)
+{
+    int i;
+
+    if (Fs->Description[0]) {
+        return Fs->Description;
+    }
+    for (i = 0; i < (int)ARRAYSIZE(Tips); i++) {
+        if (lstrcmpiW(Tips[i].Name, Fs->Name) == 0) {
+            return Str(Tips[i].Id);
+        }
+    }
+    return L"";
+}
+
+static void InitTipInfo(TTTOOLINFOW *Info)
+{
+    memset(Info, 0, sizeof(*Info));
+    Info->cbSize = sizeof(*Info);
+    Info->uFlags = TTF_TRACK | TTF_ABSOLUTE | TTF_TRANSPARENT;
+    Info->hwnd = Dialog;
+    Info->uId = 1;
+}
+
+static void HideTip(HWND List)
+{
+    TTTOOLINFOW Info;
+
+    KillTimer(List, TIP_TIMER);
+    TipItem = -1;
+    if (TipVisible) {
+        InitTipInfo(&Info);
+        SendMessageW(Tip, TTM_TRACKACTIVATE, FALSE, (LPARAM)&Info);
+        TipVisible = FALSE;
+    }
+}
+
+/* on the right of the list, or on the left if there is no place */
+static void ShowTip(HWND List)
+{
+    TTTOOLINFOW         Info;
+    MONITORINFO         Monitor = {sizeof(Monitor)};
+    RECT                Rect, Item, Size;
+    const FILESYSTEM    *Fs;
+    PCWSTR              Text;
+    LRESULT             Index;
+    int                 x, y;
+
+    Index = SendDlgItemMessageW(Dialog, IDC_FS, CB_GETITEMDATA, TipItem, 0);
+    if (Index < 0 || Index >= FileSystemCount) {
+        return;
+    }
+    Fs = &FileSystems[Index];
+    Text = TipText(Fs);
+    if (Text[0] == 0 || !GetWindowRect(List, &Rect) ||
+        SendMessageW(List, LB_GETITEMRECT, TipItem, (LPARAM)&Item) == LB_ERR) {
+        return;
+    }
+    MapWindowPoints(List, NULL, (POINT *)&Item, 2);
+
+    InitTipInfo(&Info);
+    Info.lpszText = (PWSTR)Text;
+    SendMessageW(Tip, TTM_SETTITLEW, TTI_NONE, (LPARAM)Fs->Name);
+    SendMessageW(Tip, TTM_UPDATETIPTEXTW, 0, (LPARAM)&Info);
+    x = Rect.right + 2;
+    y = Item.top;
+    SendMessageW(Tip, TTM_TRACKPOSITION, 0, MAKELPARAM(x, y));
+    SendMessageW(Tip, TTM_TRACKACTIVATE, TRUE, (LPARAM)&Info);
+    TipVisible = TRUE;
+
+    /* the size is only known now */
+    GetWindowRect(Tip, &Size);
+    if (GetMonitorInfoW(MonitorFromWindow(List, MONITOR_DEFAULTTONEAREST),
+                        &Monitor)) {
+        if (Size.right > Monitor.rcWork.right) {
+            x = max(Rect.left - 2 - (Size.right - Size.left),
+                    Monitor.rcWork.left);
+        }
+        if (Size.bottom > Monitor.rcWork.bottom) {
+            y = Monitor.rcWork.bottom - (Size.bottom - Size.top);
+        }
+        SendMessageW(Tip, TTM_TRACKPOSITION, 0, MAKELPARAM(x, y));
+    }
+}
+
+static int ItemUnderCursor(HWND List)
+{
+    RECT    Rect;
+    POINT   Point;
+    LRESULT Item;
+
+    /* the open list gets all mouse messages, also those from outside */
+    if (!IsWindowVisible(List) || !GetCursorPos(&Point) ||
+        !ScreenToClient(List, &Point) || !GetClientRect(List, &Rect) ||
+        !PtInRect(&Rect, Point)) {
+        return -1;
+    }
+    Item = SendMessageW(List, LB_ITEMFROMPOINT, 0,
+                        MAKELPARAM(Point.x, Point.y));
+    return HIWORD(Item) ? -1 : LOWORD(Item);
+}
+
+/* the list that the combo box of the filesystems opens */
+static LRESULT CALLBACK ListProc(HWND List, UINT Msg, WPARAM wParam,
+                                 LPARAM lParam, UINT_PTR Id, DWORD_PTR Data)
+{
+    LRESULT Result;
+    UINT    Delay = 400;
+    int     Item;
+
+    UNREFERENCED_PARAMETER(Data);
+
+    if (Msg == WM_TIMER && wParam == TIP_TIMER) {
+        KillTimer(List, TIP_TIMER);
+        if (TipItem >= 0 && ItemUnderCursor(List) == TipItem) {
+            ShowTip(List);
+        }
+        return 0;
+    }
+    if (Msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(List, ListProc, Id);
+    }
+
+    Result = DefSubclassProc(List, Msg, wParam, lParam);
+
+    if (Msg == WM_MOUSEMOVE || Msg == WM_MOUSEWHEEL || Msg == WM_VSCROLL) {
+        Item = ItemUnderCursor(List);
+        if (Item != TipItem) {
+            HideTip(List);
+            TipItem = Item;
+        }
+        /* wait until the cursor has stopped */
+        if (Item >= 0 && !TipVisible) {
+            SystemParametersInfoW(SPI_GETMOUSEHOVERTIME, 0, &Delay, 0);
+            SetTimer(List, TIP_TIMER, Delay, NULL);
+        }
+    }
+    return Result;
+}
+
+static HWND FileSystemList(void)
+{
+    COMBOBOXINFO Info = {sizeof(Info)};
+
+    return GetComboBoxInfo(GetDlgItem(Dialog, IDC_FS), &Info) ?
+           Info.hwndList : NULL;
+}
+
+static void CreateTip(void)
+{
+    TTTOOLINFOW Info;
+    HWND        List = FileSystemList();
+    RECT        Width = {0, 0, 150, 0};
+
+    Tip = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TRANSPARENT, TOOLTIPS_CLASSW,
+                          NULL, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP,
+                          0, 0, 0, 0, Dialog, NULL, GetModuleHandleW(NULL),
+                          NULL);
+    if (Tip == NULL || List == NULL) {
+        return;
+    }
+    MapDialogRect(Dialog, &Width);
+    SendMessageW(Tip, WM_SETFONT, SendMessageW(Dialog, WM_GETFONT, 0, 0), 0);
+    SendMessageW(Tip, TTM_SETMAXTIPWIDTH, 0, Width.right);
+    InitTipInfo(&Info);
+    Info.lpszText = L"";
+    SendMessageW(Tip, TTM_ADDTOOLW, 0, (LPARAM)&Info);
+    SetWindowSubclass(List, ListProc, 1, 0);
+}
+
+/* the dialog in VolFormat.rc has no text, it is the same for all languages */
+static void SetTexts(void)
+{
+    static const int Texts[][2] = {
+        {IDC_DRIVE_TEXT, IDS_DRIVE}, {IDC_FS_TEXT, IDS_FS},
+        {IDC_BLOCK_TEXT, IDS_BLOCK}, {IDC_LABEL_TEXT, IDS_LABEL},
+        {IDC_OPTIONS_TEXT, IDS_OPTIONS}, {IDC_QUICK, IDS_QUICK},
+        {IDOK, IDS_START}, {IDCANCEL, IDS_CLOSE}
+    };
+    int i;
+
+    for (i = 0; i < (int)ARRAYSIZE(Texts); i++) {
+        SetDlgItemTextW(Dialog, Texts[i][0], Str(Texts[i][1]));
+    }
+}
+
 static void OnInit(HWND hWnd)
 {
     HICON Icon = LoadIconW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(IDI_MAIN));
@@ -1337,6 +1595,8 @@ static void OnInit(HWND hWnd)
     SendMessageW(hWnd, WM_SETICON, ICON_BIG, (LPARAM)Icon);
     SendMessageW(hWnd, WM_SETICON, ICON_SMALL, (LPARAM)Icon);
 
+    SetTexts();
+    CreateTip();
     LoadFileSystems();
     FillDrives(GetDlgItem(hWnd, IDC_DRIVE));
     CheckDlgButton(hWnd, IDC_QUICK, BST_CHECKED);
@@ -1384,6 +1644,8 @@ static INT_PTR CALLBACK DialogProc(HWND hWnd, UINT Msg, WPARAM wParam,
         case IDC_FS:
             if (HIWORD(wParam) == CBN_SELCHANGE) {
                 OnSelectFileSystem();
+            } else if (HIWORD(wParam) == CBN_CLOSEUP) {
+                HideTip(FileSystemList());
             }
             return TRUE;
         case IDOK:
@@ -1393,7 +1655,7 @@ static INT_PTR CALLBACK DialogProc(HWND hWnd, UINT Msg, WPARAM wParam,
             if (Thread) {
                 /* OnDone is called when the thread has stopped */
                 InterlockedExchange(&Cancelled, TRUE);
-                Log(L"Cancelling...");
+                Log(Str(IDS_CANCELLING));
             } else {
                 EndDialog(hWnd, 0);
             }
@@ -1408,7 +1670,8 @@ static INT_PTR CALLBACK DialogProc(HWND hWnd, UINT Msg, WPARAM wParam,
 int WINAPI wWinMain(HINSTANCE Instance, HINSTANCE Previous, PWSTR CommandLine,
                     int Show)
 {
-    INITCOMMONCONTROLSEX Controls = {sizeof(Controls), ICC_PROGRESS_CLASS};
+    INITCOMMONCONTROLSEX Controls = {sizeof(Controls),
+                                     ICC_PROGRESS_CLASS | ICC_BAR_CLASSES};
     WCHAR Letter, *End;
 
     UNREFERENCED_PARAMETER(Previous);
@@ -1435,9 +1698,7 @@ int WINAPI wWinMain(HINSTANCE Instance, HINSTANCE Previous, PWSTR CommandLine,
 
     if ((DevicePath[0] && IsSystemVolume(DevicePath)) ||
         (FirstLetter && !CanFormat(FirstLetter))) {
-        Message(MB_OK | MB_ICONERROR,
-                L"This drive can't be formatted. It is needed by Windows, or "
-                L"it is not a local disk.");
+        Message(MB_OK | MB_ICONERROR, Str(IDS_REFUSED));
         return 1;
     }
 

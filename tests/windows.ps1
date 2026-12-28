@@ -20,6 +20,13 @@ public class UI {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, int[] r);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+  public static IntPtr Find(int pid, string name) {
+    foreach (var h in Windows(pid)) { var s = new StringBuilder(99); GetClassNameW(h, s, 99); if (s.ToString() == name) return h; }
+    return IntPtr.Zero;
+  }
   public static IntPtr[] Windows(int pid) {
     var a = new List<IntPtr>();
     EnumWindows((h, p) => { uint q; GetWindowThreadProcessId(h, out q); if (q == pid && IsWindowVisible(h)) a.Add(h); return true; }, IntPtr.Zero);
@@ -100,6 +107,18 @@ function run($fs, $block, $label, $answers = @(6), $quick = 1) {
     press (main) 1
     wait-done $answers
 }
+# the tooltip of a filesystem in the open list, empty if there is none
+function tip($fs) {
+    $c = [UI]::GetDlgItem((main), $idFs); $r = New-Object int[] 4
+    [void][UI]::SendMessageW($c, 0x14F, [IntPtr]1, [IntPtr]0); Start-Sleep -Milliseconds 500
+    $l = [UI]::Find($app.Id, 'ComboLBox'); [void][UI]::GetWindowRect($l, $r)
+    $h = [int][UI]::SendMessageW($l, 0x1A1, [IntPtr]0, [IntPtr]0)
+    [void][UI]::SetCursorPos($r[0] + 30, $r[1] + $h * [array]::IndexOf(@(items $idFs), $fs) + 6)
+    [UI]::mouse_event(1, 1, 1, 0, [IntPtr]0); Start-Sleep 1
+    $t = [UI]::Find($app.Id, 'tooltips_class32')
+    if ($t -ne 0) { [UI]::Text($t) -replace '\s+', ' ' }
+    [void][UI]::SendMessageW($c, 0x14F, [IntPtr]0, [IntPtr]0); Start-Sleep -Milliseconds 200
+}
 function close-app { press (main) 2; [void]$app.WaitForExit(10000) }
 function make($file, $mb, $style, $l, $type = 'expandable') {
     dp "create vdisk file=$file maximum=$mb type=$type" "select vdisk file=$file" "attach vdisk" "convert $style" "create partition primary" "assign letter=$l"
@@ -139,6 +158,7 @@ function add($name, $dll, $sizes) {
     Set-ItemProperty "$key\$name" LabelMax 16 -Type DWord
 }
 add SampleFS $Sample '4096 8192'
+Set-ItemProperty "$key\SampleFS" Description 'Text of the driver.'
 foreach ($v in 2, 3, 4) { add "ext$v" $Ext '1024 2048 4096' }
 
 $w = (Get-Location).Path
@@ -155,6 +175,10 @@ check "drive from the menu" (current $idDrive) 'X:*'
 check "file systems" ((items $idFs) -join ' ') 'NTFS exFAT FAT32 UDF ReFS ext2 ext3 ext4 SampleFS'
 check "no system drive" @(@(items $idDrive) -like 'C:*').Count 0
 [void][UI]::SetForegroundWindow((main)); Start-Sleep 1; shot window
+check "tooltip of FAT32" (tip FAT32) 'Universal format: *4 GB per file.'
+check "tooltip of ext4" (tip ext4) '*Linux*16 TB per file*'
+check "tooltip of a driver" (tip SampleFS) 'Text of the driver.'
+check "tooltip closed" ([UI]::Find($app.Id, 'tooltips_class32')) 0
 check "answer no" (run FAT32 0 X @(7)) 'ALL DATA*X: * Msft Virtual Disk Format it as FAT32?'
 check "FAT32" (run FAT32 0 'big disk') '*Format complete.'
 use FAT32 X FAT32 'BIG DISK' 32768

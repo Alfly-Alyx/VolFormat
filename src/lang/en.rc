@@ -1,0 +1,77 @@
+/*
+ * The texts of VolFormat in English.
+ *
+ * %ls and %lu are replaced, they must stay in the same order. \n is a new line,
+ * "" a quotation mark, and the letter after & is the key to press with Alt.
+ */
+#pragma code_page(65001)
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+STRINGTABLE
+BEGIN
+    IDS_SIZE_GB             "%llu GB "
+    IDS_SIZE_MB             "%llu MB "
+    IDS_NOT_FORMATTED       "not formatted"
+    IDS_BYTES               "%lu bytes"
+    IDS_DEFAULT             "Default"
+    IDS_DRIVE               "&Drive"
+    IDS_FS                  "&File system"
+    IDS_BLOCK               "&Allocation unit size"
+    IDS_LABEL               "Volume &label"
+    IDS_OPTIONS             "Format options"
+    IDS_QUICK               "&Quick Format"
+    IDS_START               "&Start"
+    IDS_CLOSE               "Close"
+    IDS_CANCEL              "Cancel"
+    IDS_CONFIRM             "ALL DATA on this volume will be lost:\n\n%ls  %ls%ls%ls\n\nFormat it as %ls?"
+    IDS_FORMATTING          "Formatting..."
+    IDS_CANCELLING          "Cancelling..."
+    IDS_CANCELLED           "Cancelled. The volume must be formatted before it can be used."
+    IDS_COMPLETE            "Format complete."
+    IDS_FAILED              "The format failed with error %lu."
+    IDS_FAILED_WHY          "The format failed with error %lu.\n\n%ls"
+    IDS_LOG_DRIVE           "Drive: %ls  %ls"
+    IDS_LOG_FS              "File system: %ls"
+    IDS_LOG_BLOCK           "Allocation unit size: %lu bytes"
+    IDS_LOG_IN_USE          "Not formatted, the volume is in use."
+    IDS_IN_USE              "The volume is in use by another program. It can be dismounted by force, programs that have files open on it will then lose access to them.\n\nDismount and format it anyway?"
+    IDS_NOT_STARTED         "The format could not be started."
+    IDS_SELECT_DRIVE        "Select a drive first."
+    IDS_NOT_OPENED          "The drive can't be opened."
+    IDS_SYSTEM_VOLUME       "Windows needs this volume, it can't be formatted."
+    IDS_NOT_USABLE          "This file system can't be used on this drive."
+    IDS_REFUSED             "This drive can't be formatted. It is needed by Windows, or it is not a local disk."
+    IDS_ERROR_BLOCK         "This allocation unit size can't be used for this volume."
+    IDS_ERROR_SMALL         "The volume is too small for this file system and allocation unit size."
+    IDS_ERROR_LARGE         "The volume is too large for this file system and allocation unit size."
+    IDS_ERROR_ALIGNMENT     "The start of the partition is not a multiple of the allocation unit size, what Windows needs on this type of disk. Select a smaller size."
+    IDS_ERROR_WINDOWS       "Windows could not create the file system."
+    IDS_ERROR_QUICK         "Windows only allows a quick format on this type of disk. Select ""Quick Format"" and start again."
+    IDS_ERROR_LABEL_LONG    "The volume label is too long."
+    IDS_ERROR_LABEL         "The volume label has characters that this file system doesn't allow."
+    IDS_ERROR_CHANGED       "The drive was removed or exchanged after the confirmation. Check which drive it is now before you start again."
+
+    IDS_TIP_NTFS            "The format of Windows, for internal and external disks. Macs can only read it.\nLimit: 8 PB per volume (256 TB before Windows 10 version 1709)."
+    IDS_TIP_EXFAT           "Universal format: Windows, Mac, Linux, recent consoles, TVs and cameras. For USB sticks, memory cards and external disks.\nFiles can be larger than 4 GB. Older devices may not read it."
+    IDS_TIP_FAT32           "Universal format: Windows, Mac, Linux, consoles, TVs, cameras.\nLimit: 4 GB per file."
+    IDS_TIP_FAT             "Small volumes for old computers and devices, like MS-DOS and old cameras. Also called FAT16, or FAT12 below about 16 MB.\nLimit: 4 GB per volume on most disks. Many old devices only read up to 2 GB."
+    IDS_TIP_UDF             "The format of DVDs and Blu-ray discs. Windows and Linux can also use it on disks and USB sticks, Macs not always.\nLimit: 2 TB per volume on most disks."
+    IDS_TIP_REFS            "Windows Server and some editions of Windows 10 and 11, for large internal disks.\nNot for USB disks or memory cards. Limit: 35 PB per volume."
+    IDS_TIP_EXT2            "Linux, without a journal: a full check is needed after a power cut.\nLimits: 2 TB per file, 16 TB per volume. Windows needs a driver."
+    IDS_TIP_EXT3            "Older Linux systems, ext4 has replaced it.\nLimits: 2 TB per file, 16 TB per volume. Windows needs a driver."
+    IDS_TIP_EXT4            "The usual format of Linux, for internal and external disks.\nLimit: 16 TB per file. Windows needs a driver."
+    IDS_TIP_XFS             "Linux servers, for large disks and large files.\nLimits: 8 EB per file, at least 300 MB per volume, which can never be made smaller. Windows needs a driver."
+    IDS_TIP_REISERFS        "Old Linux systems. Linux 6.13 and later can no longer read it.\nLimit: 16 TB per volume. Windows needs a driver."
+    IDS_TIP_FATX            "Hard disk of the first Xbox.\nLimits: 4 GB per file, 42 characters per name. Windows needs a driver."
+    IDS_TIP_XTAF            "Hard disk of the Xbox 360.\nLimits: 4 GB per file, 42 characters per name. Windows needs a driver."
+    IDS_TIP_APFS            "Macs with macOS 10.13 or later, for internal and external disks.\nOlder Macs can't read it. Limit: 8 EB per file. Windows needs a driver."
+    IDS_TIP_APFS_CASE       "Like APFS, for macOS 10.13 or later, but ""File"" and ""file"" are two different names.\nLimit: 8 EB per file. Windows needs a driver."
+    IDS_TIP_HFSPLUS         "Macs since Mac OS 8.1, above all those before macOS 10.13. Without a journal.\nLimit: 8 EB per file. Windows needs a driver."
+    IDS_TIP_HFSPLUS_JOURNAL "Macs since Mac OS X 10.2.2, above all those before macOS 10.13. The journal protects it when the power fails.\nLimit: 8 EB per file. Windows needs a driver."
+    IDS_TIP_HFSX            "Macs since Mac OS X 10.3. Like HFS+, but ""File"" and ""file"" are two different names. Without a journal.\nLimit: 8 EB per file. Windows needs a driver."
+    IDS_TIP_HFSX_JOURNAL    "Macs since Mac OS X 10.3. Like HFS+ journaled, but ""File"" and ""file"" are two different names.\nLimit: 8 EB per file. Windows needs a driver."
+    IDS_TIP_HFS             "Very old Macs. macOS 10.15 and later can't read it.\nLimits: 2 GB per file, 2 TB and 65535 files per volume. Windows needs a driver."
+
+    IDS_MENU                "Format (more file systems)..."
+END

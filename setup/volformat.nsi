@@ -21,6 +21,7 @@ Unicode true
 !define CHECKERS    "Software\VolFormat\Checkers"
 !define EXT4KEY     "ext2/ext3/ext4"
 !define EXT4SIGNATURES "1080:53EF+1100:00000000 1080:53EF+1100:01000000"
+!define IDS_MENU    400
 !define MENU        "Software\Classes\Drive\shell\${NAME}"
 
 Name "${NAME} ${VERSION}"
@@ -32,7 +33,9 @@ ShowInstDetails show
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
-!insertmacro MUI_LANGUAGE "English"
+; Windows selects its own language, and the first one if it is not here.
+!include /CHARSET=UTF8 "lang\english.nsh"
+!include /CHARSET=UTF8 "lang\french.nsh"
 
 Var System      ; the system directory of Windows, seen from this 32-bit program
 
@@ -61,7 +64,7 @@ Function CheckVersion
     ${If} $0 != ""
         ${VersionCompare} $0 "${VERSION}" $1
         ${If} $1 = 1
-            MessageBox MB_OK|MB_ICONINFORMATION "${NAME} $0 is already installed, it is newer than this version." /SD IDOK
+            MessageBox MB_OK|MB_ICONINFORMATION "$(Newer)" /SD IDOK
             SetErrorLevel 0
             Quit
         ${EndIf}
@@ -197,7 +200,7 @@ Function InstallUraw
         ${If} $0 = 0
             Call IsUrawOfExt4Fsd
             ${If} $0 = 0
-                DetailPrint "uraw.dll belongs to another program and is not replaced."
+                DetailPrint "$(ForeignUraw)"
                 ClearErrors
                 Return
             ${EndIf}
@@ -257,12 +260,14 @@ Section
     ; for example when VolFormat is running
     ${If} ${Errors}
         SetErrorLevel 3
-        Abort "The files could not be written."
+        Abort "$(NotWritten)"
     ${EndIf}
     CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\VolFormat.exe"
 
     ; the entry in the right-click menu of the drives in the Explorer
+    ; in the language of each user, IDS_MENU in resource.h
     WriteRegStr HKLM "${MENU}" "" "Format (more file systems)..."
+    WriteRegStr HKLM "${MENU}" "MUIVerb" "@$INSTDIR\VolFormat.exe,-${IDS_MENU}"
     WriteRegStr HKLM "${MENU}" "Icon" "$INSTDIR\VolFormat.exe"
     WriteRegStr HKLM "${MENU}" "HasLUAShield" ""
     WriteRegStr HKLM "${MENU}\command" "" '"$INSTDIR\VolFormat.exe" "%1"'

@@ -84,6 +84,14 @@ taken. Add one key for each filesystem.
 | `Library` | `REG_SZ` or `REG_EXPAND_SZ` | full path of the DLL, with the drive |
 | `BlockSizes` | `REG_SZ` | optional, the sizes to choose from: `1024 2048 4096`, 19 at most |
 | `LabelMax` | `REG_DWORD` | optional, longest label in characters, 32 if it is missing |
+| `Description` | `REG_SZ` | optional, the tooltip in the list, up to 399 characters |
+| `Description-fr` | `REG_SZ` | optional, the same in French, or with the two letters of another language |
+
+The tooltip says for which systems and devices the filesystem is, and its limits.
+VolFormat already has a text in English and French for ext2, ext3, ext4, XFS,
+ReiserFS, FATX, XTAF, APFS, HFS and HFS+ with their variants, the names are in
+`Tips` in `src/VolFormat.c`. `Description` replaces it. Without any text there is
+no tooltip.
 
 In an NSIS installer:
 

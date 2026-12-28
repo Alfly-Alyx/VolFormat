@@ -74,6 +74,8 @@
     <ClInclude Include="..\sdk\volfmt.h" />
     <ClInclude Include="..\sdk\volume.h" />
     <ResourceCompile Include="VolFormat.rc" />
+    <None Include="lang\en.rc" />
+    <None Include="lang\fr.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

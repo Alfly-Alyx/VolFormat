@@ -25,10 +25,15 @@ installé.
 
 ## Utilisation
 
-Clic droit sur un disque dans l'Explorateur, puis **Format (more file
-systems)...** Sous Windows 11, l'entrée est dans « Afficher plus d'options ». Il
+Clic droit sur un disque dans l'Explorateur, puis **Formater (autres systèmes de
+fichiers)...** Sous Windows 11, l'entrée est dans « Afficher plus d'options ». Il
 y a aussi une entrée dans le menu Démarrer, et `VolFormat X:` l'ouvre pour un
 disque.
+
+Dans la liste ouverte des systèmes de fichiers, laisser le curseur sur l'un d'eux
+affiche une infobulle : systèmes et appareils visés, et limites. Le programme suit
+la langue de Windows, en français ou en anglais, et reste en anglais pour toutes
+les autres.
 
 **Le formatage efface tout le volume.** VolFormat demande confirmation avant de
 commencer. Il refuse le volume de Windows et les partitions de démarrage, EFI,
@@ -84,7 +89,8 @@ Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
   pour le FAT32 et les systèmes de fichiers des drivers : Windows ne formate les
   autres que par leur lettre.
 - Le système de fichiers et ses options se choisissent seulement dans la fenêtre,
-  pas en ligne de commande. La fenêtre est uniquement en anglais.
+  pas en ligne de commande.
+- La fenêtre et l'installateur existent seulement en français et en anglais.
 - Il demande les droits d'administrateur.
 - « Quick Format » n'efface pas les anciens fichiers, qui restent récupérables.
   Le formatage complet en FAT32 réécrit tout le volume, mais ne recherche pas les
@@ -102,7 +108,8 @@ Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
 **La version 1.0.1**, celle qui est publiée, n'a ni FAT, ni UDF, ni ces deux
 dernières protections : elle ne revérifie pas le disque après la confirmation, et
 l'ordinateur peut se mettre en veille pendant un formatage. Les deux sont
-corrigés dans le code source, mais pas encore publiés.
+corrigés dans le code source, mais pas encore publiés. Elle n'a pas non plus les
+infobulles, et elle est uniquement en anglais.
 
 ### Ce qui n'a pas été testé
 
@@ -131,7 +138,7 @@ ensuite `makensis setup\volformat.nsi` (NSIS 3) pour créer l'installateur.
 
 | Dossier | |
 |---|---|
-| `src` | le programme, et le FAT32 |
+| `src` | le programme, et le FAT32 ; un fichier par langue dans `src/lang` |
 | `sdk` | ce qu'il faut à un driver pour ajouter son système de fichiers |
 | `samples` | une petite bibliothèque comme point de départ |
 | `setup` | l'installateur |

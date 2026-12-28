@@ -2,33 +2,43 @@
 #include <commctrl.h>
 #include "resource.h"
 
-LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+/*
+ * The texts, one file for each language. Windows takes the one of its own
+ * language, and English if there is none. To add a language, translate en.rc.
+ */
+#include "lang/en.rc"
+#include "lang/fr.rc"
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 IDI_MAIN ICON "VolFormat.ico"
 
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "VolFormat.manifest"
 
-/* the same layout as fat32format, with a list of filesystems */
+/*
+ * the same layout as fat32format, with a list of filesystems, SetTexts in
+ * VolFormat.c adds the texts
+ */
 IDD_MAIN DIALOGEX 0, 0, 200, 250
 STYLE DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
 CAPTION "VolFormat"
 FONT 8, "MS Shell Dlg"
 BEGIN
-    LTEXT           "&Drive",IDC_STATIC,6,7,188,8
+    LTEXT           "",IDC_DRIVE_TEXT,6,7,188,8
     COMBOBOX        IDC_DRIVE,6,17,74,160,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "",IDC_INFO,86,19,108,8,SS_NOPREFIX | SS_ENDELLIPSIS
-    LTEXT           "&File system",IDC_STATIC,6,34,188,8
+    LTEXT           "",IDC_FS_TEXT,6,34,188,8
     COMBOBOX        IDC_FS,6,44,74,160,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "&Allocation unit size",IDC_STATIC,6,61,188,8
+    LTEXT           "",IDC_BLOCK_TEXT,6,61,188,8
     COMBOBOX        IDC_BLOCK,6,71,74,160,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "Volume &label",IDC_STATIC,6,88,188,8
+    LTEXT           "",IDC_LABEL_TEXT,6,88,188,8
     EDITTEXT        IDC_LABEL,6,98,188,12,ES_AUTOHSCROLL
-    LTEXT           "Format options",IDC_STATIC,6,115,188,8
-    AUTOCHECKBOX    "&Quick Format",IDC_QUICK,6,126,188,10,WS_TABSTOP
+    LTEXT           "",IDC_OPTIONS_TEXT,6,115,188,8
+    AUTOCHECKBOX    "",IDC_QUICK,6,126,188,10,WS_TABSTOP
     EDITTEXT        IDC_LOG,6,140,188,68,ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL
     CONTROL         "",IDC_PROGRESS,PROGRESS_CLASS,WS_BORDER,6,214,188,8
-    DEFPUSHBUTTON   "&Start",IDOK,106,230,42,14
-    PUSHBUTTON      "Close",IDCANCEL,152,230,42,14
+    DEFPUSHBUTTON   "",IDOK,106,230,42,14
+    PUSHBUTTON      "",IDCANCEL,152,230,42,14
 END
 
 VS_VERSION_INFO VERSIONINFO

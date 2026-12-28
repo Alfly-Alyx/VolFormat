@@ -1,0 +1,5 @@
+; The texts of the installation program in French, see english.nsh.
+!insertmacro MUI_LANGUAGE "French"
+LangString Newer      ${LANG_FRENCH} "${NAME} $0 est déjà installé, il est plus récent que cette version."
+LangString NotWritten ${LANG_FRENCH} "Les fichiers n'ont pas pu être écrits."
+LangString ForeignUraw ${LANG_FRENCH} "uraw.dll appartient à un autre programme et n'est pas remplacé."

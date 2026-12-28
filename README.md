@@ -27,6 +27,10 @@ Right-click on a drive in the Explorer and select **Format (more file
 systems)...** In Windows 11 it is under "Show more options". There is also an
 entry in the start menu, and `VolFormat X:` starts it for a drive.
 
+Open the list of file systems and leave the cursor on one of them: a tooltip
+explains for which systems and devices it is, and its limits. The program is in
+the language of Windows, English or French, and in English for all others.
+
 **Formatting deletes everything on the volume.** VolFormat asks before it
 starts. It refuses the volume of Windows and the boot, EFI, reserved and
 recovery partitions.
@@ -77,7 +81,8 @@ These are the limits of the filesystems, VolFormat adds none:
   `VolFormat \Device\HarddiskVolume3`, but only for FAT32 and the
   filesystems of drivers, because Windows formats the others by letter.
 - The filesystem and its options can only be selected in the window, not on the
-  command line. The window is in English only.
+  command line.
+- The window and the installation program are in English and French only.
 - It needs administrator rights.
 - "Quick Format" does not erase the old files, they can be recovered. The full
   format of FAT32 overwrites the volume, but does not look for bad sectors.
@@ -94,7 +99,7 @@ These are the limits of the filesystems, VolFormat adds none:
 have the last two protections: it
 does not check the drive again after the confirmation, and the computer can go
 to sleep during a format. Both are corrected in the source code, but not
-released yet.
+released yet. It has no tooltips either, and is in English only.
 
 ### What has not been tested
 
@@ -122,7 +127,7 @@ for `x86`, `x64` and `ARM64`. The files are created in `build`. Then run
 
 | Directory | |
 |---|---|
-| `src` | the program, and FAT32 |
+| `src` | the program, and FAT32; one file for each language in `src/lang` |
 | `sdk` | what a driver needs to add its filesystem |
 | `samples` | a small library to start from |
 | `setup` | the installation program |
