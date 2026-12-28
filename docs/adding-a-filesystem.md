@@ -214,7 +214,52 @@ BOOL WINAPI ChkdskEx(PVOLCHK_STRING Volume, PVOID Message, BOOLEAN Fix,
 This interface is not documented by Microsoft. It has been tested on Windows
 Server 2022 only.
 
-## 4. Test it
+## 4. Optimizing with defrag
+
+Optional, and only with a later version than VolFormat 1.1. defrag of Windows
+refuses every filesystem that is not from Microsoft. VolFormat can install
+`defrag.com`, which Windows starts when somebody types `defrag X:`. If the volume
+belongs to a driver, it starts the program of this driver. Everything else goes
+to `defrag.exe` of Windows with the same command line.
+
+The user must select it in the installation program of VolFormat, so it can be
+missing. The driver optimizes its volumes automatically without it. A driver must
+**not** install, replace or delete `defrag.com`, or select it for the user.
+
+The values are in the same key as those for chkdsk. `Signatures` is needed,
+`Library` is not:
+
+    HKEY_LOCAL_MACHINE\SOFTWARE\VolFormat\Checkers\<name>
+
+| Value | Type | |
+|---|---|---|
+| `OptimizeProgram` | `REG_SZ` or `REG_EXPAND_SZ` | full path of an `.exe`, without quotes and arguments, where only administrators can write |
+| `OptimizeArguments` | `REG_SZ` | arguments for `defrag X:` and `/O`: the best for this type of disk |
+| `OptimizeAnalyze` | `REG_SZ` | for `/A`, must not write anything |
+| `OptimizeDefrag` | `REG_SZ` | for `/D` |
+| `OptimizeTrim` | `REG_SZ` | for `/L` |
+
+`%1` in the arguments is replaced by the drive, `X:`, and must be there. Without a
+value the option is not available. In an NSIS installer:
+
+```nsis
+WriteRegStr HKLM "Software\VolFormat\Checkers\MyFS" "OptimizeProgram" "$INSTDIR\myfsopt.exe"
+WriteRegStr HKLM "Software\VolFormat\Checkers\MyFS" "OptimizeArguments" "%1"
+WriteRegStr HKLM "Software\VolFormat\Checkers\MyFS" "OptimizeAnalyze" "%1 /A"
+```
+
+What the program must do is in `sdk/volopt.h`:
+
+- Look at the filesystem again, and change nothing if it is not its own.
+- Write to its standard output, without a window and without questions.
+- Return 0 if it has done what was asked, or if `OptimizeArguments` finds nothing
+  to do for this disk. This is the exit code of defrag.
+- Never optimize a disk that is already being optimized. All drivers have the
+  same mutex for this: `Global\VolFormatOptimize-Disk<number>` for each physical
+  disk, in ascending order, or `Global\VolFormatOptimize-NoDisk` if the number
+  can't be found. `defrag.com` does not take it.
+
+## 5. Test it
 
 1. Build `VolFormat.sln`, or take the installation program from the
    [releases](../../../releases).

@@ -7,6 +7,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "samplefs", "samples\samplef
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "uraw", "chkdsk\uraw.vcxproj", "{C3E80A16-5D94-4B7E-8F21-7A06D9B3E45C}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "defrag", "defrag\defrag.vcxproj", "{D7415B92-08CE-4A63-B5F9-31E27C6A84D0}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x86 = Debug|x86
@@ -53,5 +55,17 @@ Global
 		{C3E80A16-5D94-4B7E-8F21-7A06D9B3E45C}.Release|x64.Build.0 = Release|x64
 		{C3E80A16-5D94-4B7E-8F21-7A06D9B3E45C}.Release|ARM64.ActiveCfg = Release|ARM64
 		{C3E80A16-5D94-4B7E-8F21-7A06D9B3E45C}.Release|ARM64.Build.0 = Release|ARM64
+		{D7415B92-08CE-4A63-B5F9-31E27C6A84D0}.Debug|x86.ActiveCfg = Debug|Win32
+		{D7415B92-08CE-4A63-B5F9-31E27C6A84D0}.Debug|x86.Build.0 = Debug|Win32
+		{D7415B92-08CE-4A63-B5F9-31E27C6A84D0}.Debug|x64.ActiveCfg = Debug|x64
+		{D7415B92-08CE-4A63-B5F9-31E27C6A84D0}.Debug|x64.Build.0 = Debug|x64
+		{D7415B92-08CE-4A63-B5F9-31E27C6A84D0}.Debug|ARM64.ActiveCfg = Debug|ARM64
+		{D7415B92-08CE-4A63-B5F9-31E27C6A84D0}.Debug|ARM64.Build.0 = Debug|ARM64
+		{D7415B92-08CE-4A63-B5F9-31E27C6A84D0}.Release|x86.ActiveCfg = Release|Win32
+		{D7415B92-08CE-4A63-B5F9-31E27C6A84D0}.Release|x86.Build.0 = Release|Win32
+		{D7415B92-08CE-4A63-B5F9-31E27C6A84D0}.Release|x64.ActiveCfg = Release|x64
+		{D7415B92-08CE-4A63-B5F9-31E27C6A84D0}.Release|x64.Build.0 = Release|x64
+		{D7415B92-08CE-4A63-B5F9-31E27C6A84D0}.Release|ARM64.ActiveCfg = Release|ARM64
+		{D7415B92-08CE-4A63-B5F9-31E27C6A84D0}.Release|ARM64.Build.0 = Release|ARM64
 	EndGlobalSection
 EndGlobal

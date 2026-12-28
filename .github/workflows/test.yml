@@ -35,7 +35,7 @@ jobs:
       - name: test
         shell: pwsh
         run: ./tests/windows.ps1 -Setup $pwd\setup\VolFormat-setup.exe -Sample $pwd\build\Release\x64\samplefs.dll -Ext $pwd\build\Release\x64\uext.dll -Out $pwd\out
-      - name: test the installation of uraw.dll
+      - name: test the installation of uraw.dll and defrag.com
         shell: pwsh
         run: ./tests/setup.ps1 -Setup $pwd\setup\VolFormat-setup.exe -Other $pwd\build\Release\x64\samplefs.dll -Ext $pwd\build\Release\x64\uext.dll
       - uses: actions/cache/save@v4
@@ -87,6 +87,33 @@ jobs:
       - name: test with chkdsk and e2fsck
         shell: pwsh
         run: ./tests/chkdsk-ext.ps1 -Build $pwd\build\Release -Tools $pwd\t\x64 -Ext $pwd\ext
+  # defrag.com with the defrag of Windows and a stand-in for the drivers
+  defrag:
+    strategy: { fail-fast: false, matrix: { os: [ windows-2022, windows-2025 ] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+      - name: build
+        shell: pwsh
+        run: |
+          foreach ($p in 'x86', 'x64', 'ARM64') { msbuild defrag\defrag.vcxproj /v:m /p:Configuration=Release /p:Platform=$(if ($p -eq 'x86') { 'Win32' } else { $p }) /p:PlatformToolset=v143; if ($LASTEXITCODE) { exit 1 } }
+      - name: build the tests
+        shell: cmd
+        run: |
+          for /f "delims=" %%i in ('"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath') do set VS=%%i
+          mkdir t
+          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
+          cl /nologo /MT /W3 /D_CRT_SECURE_NO_WARNINGS /Fot\ /Fet\optimizer.exe tests\optimizer.c || exit /b 1
+          cl /nologo /MT /W3 /D_CRT_SECURE_NO_WARNINGS /Fot\ /Fet\uraw_test.exe tests\uraw_test.c chkdsk\signature.c advapi32.lib || exit /b 1
+          echo #define TEST_DEFRAG L"C:\\optimizer.exe"> t\test.h
+          copy t\optimizer.exe C:\optimizer.exe
+          rc /nologo /fo t\defrag.res defrag\defrag.rc || exit /b 1
+          cl /nologo /MT /W3 /D_CRT_SECURE_NO_WARNINGS /DUNICODE /D_UNICODE /FI%CD%\t\test.h /Fot\ /Fet\defrag_test.com defrag\defrag.c chkdsk\driver.c chkdsk\signature.c t\defrag.res advapi32.lib user32.lib || exit /b 1
+      - name: test
+        shell: pwsh
+        run: ./tests/defrag.ps1 -Build $pwd\build\Release\x64 -Tools $pwd\t
   verify:
     needs: windows
     runs-on: ubuntu-latest

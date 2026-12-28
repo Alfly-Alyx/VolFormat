@@ -1,0 +1,21 @@
+/*
+ * The texts of defrag.com in English. To add a language, translate this file
+ * and include it in defrag/defrag.rc. What Windows prints is not here.
+ */
+#pragma code_page(65001)
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+STRINGTABLE
+BEGIN
+    IDS_MIXED               "%ls belongs to the driver for %ls, optimize it with a command of its own.\r\n"
+    IDS_CONFLICT            "%ls looks like %ls and like %ls, one of them can be the rest of an old\r\nfile system. Nothing was optimized. Use the tool of the right driver.\r\n"
+    IDS_NO_PROGRAM          "The driver for %ls can't optimize %ls\r\n"
+    IDS_OPTIONS             "These options are not available for %ls (%ls). Use only one of /A, /D, /L\r\nand /O.\r\n"
+    IDS_OPTION              "The option /%lc is not available for %ls (%ls).\r\n"
+    IDS_BAD_PATH            "The path of the program for %ls is not valid:\r\n%ls\r\n"
+    IDS_NOT_STARTED         "The program for %ls could not be started (error %lu):\r\n%ls\r\n"
+    IDS_WINDOWS_FAILED      "%ls could not be started (error %lu).\r\n"
+    IDS_NO_DIRECTORY        "The system directory was not found.\r\n"
+    IDS_TOO_LONG            "The command line is too long.\r\n"
+END

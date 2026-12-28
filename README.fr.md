@@ -35,6 +35,13 @@ affiche une infobulle : systèmes et appareils visés, et limites. Le programme 
 la langue de Windows, en français ou en anglais, et reste en anglais pour toutes
 les autres.
 
+Le programme d'installation a une option, décochée au départ : `defrag X:` dans
+l'invite de commandes optimise alors aussi les disques des drivers qui le
+permettent. Elle ajoute `defrag.com` dans le dossier système, sans modifier de
+fichier de Windows. Tous les autres disques et options vont au `defrag.exe` de
+Windows. « Optimiser les lecteurs » dans l'Explorateur ne peut pas être étendu et
+refuse toujours les disques des drivers.
+
 **Le formatage efface tout le volume.** VolFormat demande confirmation avant de
 commencer. Il refuse le volume de Windows et les partitions de démarrage, EFI,
 réservées et de récupération.

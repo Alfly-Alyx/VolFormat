@@ -31,6 +31,12 @@ Open the list of file systems and leave the cursor on one of them: a tooltip
 explains for which systems and devices it is, and its limits. The program is in
 the language of Windows, English or French, and in English for all others.
 
+The installation program has an option that is not selected at first: `defrag X:`
+in the command prompt then also optimizes the disks of drivers that support it.
+It adds `defrag.com` to the system directory, no file of Windows is changed. All
+other disks and options go to the `defrag.exe` of Windows. "Optimize Drives" in
+the Explorer can't be extended, it still refuses the disks of drivers.
+
 **Formatting deletes everything on the volume.** VolFormat asks before it
 starts. It refuses the volume of Windows and the boot, EFI, reserved and
 recovery partitions.

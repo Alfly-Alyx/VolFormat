@@ -1,0 +1,18 @@
+/* The texts of defrag.com in French, see en.rc. */
+#pragma code_page(65001)
+
+LANGUAGE LANG_FRENCH, SUBLANG_NEUTRAL
+
+STRINGTABLE
+BEGIN
+    IDS_MIXED               "%ls appartient au driver pour %ls, optimisez-le avec une commande à part.\r\n"
+    IDS_CONFLICT            "%ls ressemble à %ls et à %ls, l'un des deux peut être le reste d'un ancien\r\nsystème de fichiers. Rien n'a été optimisé. Utilisez l'outil du bon driver.\r\n"
+    IDS_NO_PROGRAM          "Le driver pour %ls ne sait pas optimiser %ls\r\n"
+    IDS_OPTIONS             "Ces options ne sont pas disponibles pour %ls (%ls). Utilisez une seule des\r\noptions /A, /D, /L et /O.\r\n"
+    IDS_OPTION              "L'option /%lc n'est pas disponible pour %ls (%ls).\r\n"
+    IDS_BAD_PATH            "Le chemin du programme pour %ls n'est pas valide :\r\n%ls\r\n"
+    IDS_NOT_STARTED         "Le programme pour %ls n'a pas pu être lancé (erreur %lu) :\r\n%ls\r\n"
+    IDS_WINDOWS_FAILED      "%ls n'a pas pu être lancé (erreur %lu).\r\n"
+    IDS_NO_DIRECTORY        "Le dossier système est introuvable.\r\n"
+    IDS_TOO_LONG            "La ligne de commande est trop longue.\r\n"
+END
