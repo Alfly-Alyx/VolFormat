@@ -15,7 +15,7 @@ Unicode true
 !include "LogicLib.nsh"
 
 !define NAME        "VolFormat"
-!define VERSION     "1.0.1"
+!define VERSION     "1.1"
 !define BUILD       "..\build\Release"
 !define UNINSTALL   "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}"
 !define CHECKERS    "Software\VolFormat\Checkers"

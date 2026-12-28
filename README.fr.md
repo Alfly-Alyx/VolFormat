@@ -70,7 +70,7 @@ Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
   pas de partition : un disque neuf doit d'abord en recevoir une (« Gestion des
   disques » de Windows).
 - Il ne vérifie, ne répare et ne convertit pas lui-même un système de fichiers. Il
-  installe une bibliothèque (`uraw.dll`, absente de la version 1.0.1) qui permet
+  installe une bibliothèque (`uraw.dll`, depuis la version 1.1) qui permet
   au `chkdsk` de Windows d'utiliser le vérificateur d'un driver, si celui-ci en a
   inscrit un.
 - Il ne peut pas annuler un formatage terminé. Un formatage interrompu laisse un
@@ -92,24 +92,22 @@ Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
   pas en ligne de commande.
 - La fenêtre et l'installateur existent seulement en français et en anglais.
 - Il demande les droits d'administrateur.
-- « Quick Format » n'efface pas les anciens fichiers, qui restent récupérables.
+- « Formatage rapide » n'efface pas les anciens fichiers, qui restent récupérables.
   Le formatage complet en FAT32 réécrit tout le volume, mais ne recherche pas les
   secteurs défectueux.
 - Windows Server 2025 et Windows 11 refusent le formatage complet d'un volume à
   allocation dynamique (« thinly provisioned »), comme un disque virtuel, en
   NTFS et en ReFS. Ce refus vient de Windows, sa commande `format` fait de même.
-  Il faut alors utiliser « Quick Format ».
+  Il faut alors utiliser « Formatage rapide ».
 - Pendant un formatage, la veille automatique est bloquée, mais pas celle que
   l'utilisateur lance ou que déclenche la fermeture du capot.
 - Si le disque a été échangé après la confirmation, VolFormat refuse de le
   formater. Pour NTFS, exFAT, FAT, UDF et ReFS, un très court instant n'est pas
   couvert, entre ce contrôle et le début de la fonction de Windows.
 
-**La version 1.0.1**, celle qui est publiée, n'a ni FAT, ni UDF, ni ces deux
-dernières protections : elle ne revérifie pas le disque après la confirmation, et
-l'ordinateur peut se mettre en veille pendant un formatage. Les deux sont
-corrigés dans le code source, mais pas encore publiés. Elle n'a pas non plus les
-infobulles, et elle est uniquement en anglais.
+**Avant la version 1.1**, VolFormat n'a pas ces deux dernières protections : il ne
+revérifie pas le disque après la confirmation, et l'ordinateur peut se mettre en
+veille pendant un formatage. Mettez à jour les versions plus anciennes.
 
 ### Ce qui n'a pas été testé
 
@@ -121,6 +119,7 @@ virtuels. Ils ne couvrent pas :
   éditions qui ne savent pas le créer
 - les vrais disques, les clés USB et les lecteurs de cartes
 - les versions x86 et ARM64, qui sont seulement compilées
+- l'installateur et le menu du clic droit sous un Windows en français
 - sous Windows, les disques avec des secteurs de 4096 octets, et un formatage
   complet mené jusqu'au bout, sauf pour ReFS. Pour le FAT32, les deux sont
   testés sous Linux avec des fichiers image.

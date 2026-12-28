@@ -4,8 +4,8 @@ LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 
 /* ProductName and InternalName tell whose uraw.dll it is, don't change them */
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,0,1,0
- PRODUCTVERSION 1,0,1,0
+ FILEVERSION 1,1,0,0
+ PRODUCTVERSION 1,1,0,0
  FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
 #ifdef _DEBUG
  FILEFLAGS VS_FF_DEBUG
@@ -21,11 +21,11 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "FileDescription", "VolFormat, chkdsk for the file systems of drivers"
-            VALUE "FileVersion", "1.0.1"
+            VALUE "FileVersion", "1.1"
             VALUE "InternalName", "uraw"
             VALUE "OriginalFilename", "uraw.dll"
             VALUE "ProductName", "VolFormat"
-            VALUE "ProductVersion", "1.0.1"
+            VALUE "ProductVersion", "1.1"
         END
     END
     BLOCK "VarFileInfo"

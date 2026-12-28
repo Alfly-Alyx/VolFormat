@@ -116,6 +116,22 @@ remove
 check "key of the driver is kept" (Test-Path "$key\ext") True
 Remove-Item $key -Recurse
 
+"--- update of the published 1.0.1"
+$first = "$pwd\VolFormat-1.0.1.exe"
+Invoke-WebRequest https://github.com/Alfly-Alyx/VolFormat/releases/download/v1.0.1/VolFormat-setup.exe -OutFile $first
+check "file" (hash $first) f04a837def155709ca5b3a8fea1d11fdeef5083f2708d68b9289eea0871e141d
+check "setup of 1.0.1" (Start-Process $first /S -Wait -PassThru).ExitCode 0
+check "version" (Get-ItemProperty $uninstall).DisplayVersion 1.0.1
+check "setup" (install) 0
+$new = (Get-ItemProperty $uninstall).DisplayVersion
+check "newer version" ([version]$new -gt [version]'1.0.1') True
+check "version of VolFormat.exe" (Get-Item "$env:ProgramFiles\VolFormat\VolFormat.exe").VersionInfo.ProductVersion $new
+check "version of uraw.dll" (Get-Item $uraw).VersionInfo.ProductVersion $new
+check "1.0.1 again" (Start-Process $first /S -Wait -PassThru).ExitCode 0
+check "version" (Get-ItemProperty $uninstall).DisplayVersion $new
+remove
+check "removed" (Test-Path $uninstall) False
+
 "--- older version"
 check "setup" (install) 0
 Set-ItemProperty $uninstall DisplayVersion 9.10

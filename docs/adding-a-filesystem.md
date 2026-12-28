@@ -150,7 +150,7 @@ this, and it has not been tested yet.
 
 ## 3. Checking with chkdsk
 
-Optional, and only with a version of VolFormat after 1.0.1. `chkdsk X:` of
+Optional, and only with VolFormat 1.1 or later. `chkdsk X:` of
 Windows then also works for the filesystem of the driver. VolFormat has no
 button for this.
 

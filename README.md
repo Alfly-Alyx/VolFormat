@@ -65,7 +65,7 @@ These are the limits of the filesystems, VolFormat adds none:
 - It formats existing volumes. It does not create, delete or resize partitions,
   a new disk needs a partition first ("Disk Management" in Windows).
 - It does not check, repair or convert a filesystem itself. It installs a library
-  (`uraw.dll`, not in version 1.0.1) that lets `chkdsk` of Windows use the checker
+  (`uraw.dll`, since version 1.1) that lets `chkdsk` of Windows use the checker
   of a driver, if the driver has registered one.
 - It can't undo a format. A cancelled format leaves a volume that must be
   formatted again.
@@ -95,11 +95,9 @@ These are the limits of the filesystems, VolFormat adds none:
   it. For NTFS, exFAT, FAT, UDF and ReFS a very short moment is not covered,
   between this check and the start of the function in Windows.
 
-**Version 1.0.1**, the published one, does not have FAT and UDF, and does not
-have the last two protections: it
+**Before version 1.1**, VolFormat does not have the last two protections: it
 does not check the drive again after the confirmation, and the computer can go
-to sleep during a format. Both are corrected in the source code, but not
-released yet. It has no tooltips either, and is in English only.
+to sleep during a format. Update older versions.
 
 ### What has not been tested
 
@@ -111,6 +109,7 @@ don't cover:
   that can't create it
 - real disks, USB sticks and card readers
 - the x86 and ARM64 versions, they are only compiled
+- the installation program and the right-click menu on a French Windows
 - in Windows, disks with sectors of 4096 bytes, and a full format until its end,
   except for ReFS. For FAT32, both are tested on Linux with image files.
 
