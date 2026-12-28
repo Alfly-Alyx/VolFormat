@@ -133,6 +133,9 @@ is missing. Everything it needs:
   program of the driver**. Compare it before the file is started. A hash that is
   downloaded together with the file gives no protection, and the address
   `releases/latest` can change to another file.
+- Look first if VolFormat is installed, and take version 1.1 or later. The
+  installation programs of 1.0 and 1.0.1 don't look for a newer version and
+  replace it.
 - Download into a directory where only administrators can write, like the
   installation directory of the driver. In `%TEMP%` another program could
   replace the file after the check.

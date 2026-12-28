@@ -127,8 +127,6 @@ $new = (Get-ItemProperty $uninstall).DisplayVersion
 check "newer version" ([version]$new -gt [version]'1.0.1') True
 check "version of VolFormat.exe" (Get-Item "$env:ProgramFiles\VolFormat\VolFormat.exe").VersionInfo.ProductVersion $new
 check "version of uraw.dll" (Get-Item $uraw).VersionInfo.ProductVersion $new
-check "1.0.1 again" (Start-Process $first /S -Wait -PassThru).ExitCode 0
-check "version" (Get-ItemProperty $uninstall).DisplayVersion $new
 remove
 check "removed" (Test-Path $uninstall) False
 
