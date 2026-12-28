@@ -21,7 +21,7 @@ installé.
 
 | Ouverture | Systèmes de fichiers, avec un driver pour ext2, ext3 et ext4 | FAT32 sur 63 Go |
 |---|---|---|
-| ![La fenêtre de VolFormat](docs/images/window.png) | ![La liste ouverte des systèmes de fichiers](docs/images/list.png) | ![Un formatage terminé](docs/images/done.png) |
+| ![La fenêtre de VolFormat](docs/images/window-fr.png) | ![La liste ouverte des systèmes de fichiers](docs/images/list-fr.png) | ![Un formatage terminé](docs/images/done-fr.png) |
 
 ## Utilisation
 
