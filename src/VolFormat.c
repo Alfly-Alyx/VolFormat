@@ -2,9 +2,9 @@
  * VolFormat.c: formats a volume with any filesystem that is installed.
  *
  * Windows has a fixed list of filesystems in its own format dialog. This
- * program has NTFS, exFAT and FAT32 without the restrictions of that dialog,
- * ReFS where Windows can create it, and the filesystems that drivers have
- * added to the registry, see sdk/volfmt.h.
+ * program has NTFS, exFAT, FAT32, FAT and UDF without the restrictions of that
+ * dialog, ReFS where Windows can create it, and the filesystems that drivers
+ * have added to the registry, see sdk/volfmt.h.
  *
  * Usage: VolFormat [X: | \Device\...]
  */
@@ -43,6 +43,10 @@ typedef struct _FILESYSTEM {
 /*
  * Windows itself creates NTFS and exFAT without a limit on the size, only its
  * dialog doesn't show all cluster sizes. FAT32 is our own.
+ *
+ * FAT is FAT16, or FAT12 on volumes under 16 MB. Clusters over 64 KB are only
+ * possible on disks with sectors over 512 bytes. The blocks of UDF always have
+ * the size of a sector.
  */
 static const FILESYSTEM OwnFileSystems[] = {
     {L"NTFS", L"", NULL,
@@ -54,8 +58,15 @@ static const FILESYSTEM OwnFileSystems[] = {
          16 * MB, 32 * MB, 0}, 11},
     {L"FAT32", L"", Fat32FormatVolume,
         {512, 1 * KB, 2 * KB, 4 * KB, 8 * KB, 16 * KB, 32 * KB, 64 * KB, 0},
-        11}
+        11},
+    {L"FAT", L"", NULL,
+        {512, 1 * KB, 2 * KB, 4 * KB, 8 * KB, 16 * KB, 32 * KB, 64 * KB,
+         128 * KB, 256 * KB, 0}, 11},
+    {L"UDF", L"", NULL, {0}, 32}
 };
+
+/* what Microsoft documents for FAT, a volume with more would be FAT32 */
+#define FAT_MAX_CLUSTERS    65526u
 
 /*
  * Created by the format command of Windows. Its function in fmifs.dll fails
@@ -380,17 +391,6 @@ static BOOL IsRemovable(WCHAR Letter)
     return Removable;
 }
 
-/* TRUE if the filesystem can be used for the drive, 0 is without a letter */
-static BOOL CanUse(const FILESYSTEM *Fs, WCHAR Letter)
-{
-    if (Fs->Library[0] || Fs->Function) {
-        return TRUE;
-    }
-    /* Windows can only format volumes that have a drive letter */
-    return Letter && (lstrcmpiW(Fs->Name, ReFS.Name) != 0 ||
-                      !IsRemovable(Letter));
-}
-
 static ULONGLONG VolumeSize(PCWSTR Name)
 {
     PARTITION_INFORMATION_EX Info;
@@ -404,6 +404,67 @@ static ULONGLONG VolumeSize(PCWSTR Name)
         CloseHandle(Handle);
     }
     return Size;
+}
+
+static BOOL IsFileSystem(const FILESYSTEM *Fs, PCWSTR Name)
+{
+    return lstrcmpiW(Fs->Name, Name) == 0;
+}
+
+/*
+ * TRUE if the volume is not too large for FAT or UDF, a cluster size of 0 is
+ * for the largest one. Windows doesn't always refuse a larger volume: instead
+ * of FAT it can create FAT32, and UDF then only has a part of the volume.
+ */
+static BOOL Fits(const FILESYSTEM *Fs, PCWSTR Name, ULONG ClusterSize)
+{
+    DISK_GEOMETRY   Geometry;
+    ULONGLONG       Size, Max;
+    HANDLE          Handle;
+    BOOL            Udf = IsFileSystem(Fs, L"UDF");
+
+    if (!Udf && !IsFileSystem(Fs, L"FAT")) {
+        return TRUE;
+    }
+
+    Handle = OpenVolume(Name);
+    if (!Query(Handle, IOCTL_DISK_GET_DRIVE_GEOMETRY,
+               &Geometry, sizeof(Geometry))) {
+        Geometry.BytesPerSector = 512;
+    }
+    if (Handle != INVALID_HANDLE_VALUE) {
+        CloseHandle(Handle);
+    }
+
+    if (Udf) {
+        Max = (ULONGLONG)MAXDWORD * Geometry.BytesPerSector;
+    } else {
+        if (ClusterSize == 0) {
+            ClusterSize = Geometry.BytesPerSector > 512 ? 256 * KB : 64 * KB;
+        }
+        Max = (ULONGLONG)FAT_MAX_CLUSTERS * ClusterSize;
+    }
+    Size = VolumeSize(Name);
+    return Size && Size <= Max;
+}
+
+/* TRUE if the filesystem can be used for the drive, 0 is without a letter */
+static BOOL CanUse(const FILESYSTEM *Fs, WCHAR Letter)
+{
+    WCHAR Name[] = L"\\??\\X:";
+
+    if (Fs->Library[0] || Fs->Function) {
+        return TRUE;
+    }
+    /* Windows can only format volumes that have a drive letter */
+    if (Letter == 0) {
+        return FALSE;
+    }
+    if (IsFileSystem(Fs, ReFS.Name)) {
+        return !IsRemovable(Letter);
+    }
+    Name[4] = Letter;
+    return Fits(Fs, Name, 0);
 }
 
 /* size, filesystem and label, like "64 GB exFAT, Backup" */
@@ -807,6 +868,27 @@ static DWORD FormatWithCommand(void)
     return rc;
 }
 
+/*
+ * Windows formats the volume without a label if it is not valid. So look at it
+ * before anything is written.
+ */
+static DWORD CheckLabel(void)
+{
+    PCWSTR p;
+
+    if (IsFileSystem(FileSystem, L"FAT")) {
+        return Fat32CheckLabel(Label);
+    }
+    if (IsFileSystem(FileSystem, L"UDF")) {
+        for (p = Label; *p; p++) {
+            if (*p < L' ' || *p == L'/' || *p == L'\\') {
+                return ERROR_INVALID_NAME;
+            }
+        }
+    }
+    return ERROR_SUCCESS;
+}
+
 static DWORD FormatWithWindows(void)
 {
     WCHAR           Path[MAX_PATH], Root[] = L"X:\\";
@@ -814,6 +896,14 @@ static DWORD FormatWithWindows(void)
     HMODULE         Module;
     VOLUME          Access;
     DWORD           rc;
+
+    if (!Fits(FileSystem, Volume, Request.BlockSize)) {
+        return ERROR_NOT_SUPPORTED;
+    }
+    rc = CheckLabel();
+    if (rc) {
+        return rc;
+    }
 
     /*
      * Windows can't be told if it may dismount a volume that is in use. Find
@@ -825,7 +915,7 @@ static DWORD FormatWithWindows(void)
     }
     VolumeRelease(&Request, &Access);
 
-    if (lstrcmpiW(FileSystem->Name, ReFS.Name) == 0) {
+    if (IsFileSystem(FileSystem, ReFS.Name)) {
         return FormatWithCommand();
     }
 
@@ -920,7 +1010,8 @@ static DWORD WINAPI FormatThread(LPVOID Parameter)
 
     /* otherwise a former Linux partition gets no drive letter */
     if (rc == ERROR_SUCCESS && FileSystem->Library[0] == 0) {
-        VolumeSetType(Volume, FileSystem->Function ? 0x0C : 0x07);
+        VolumeSetType(Volume, FileSystem->Function ? 0x0C :
+                              IsFileSystem(FileSystem, L"FAT") ? 0x0E : 0x07);
     }
 
     SetThreadExecutionState(ES_CONTINUOUS);

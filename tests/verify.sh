@@ -3,7 +3,17 @@
 cd "$1" || exit 1
 bad=0; mkdir -p m
 fail() { echo "FAIL $*"; bad=1; }
-for f in ext2 ext3 ext4 FAT32 SampleFS; do
+# Windows only writes the label of FAT to the root directory. fsck.fat tells
+# this and returns 1, anything else that it finds is an error.
+check_fat() {
+    local out rc
+    out=$(LC_ALL=C fsck.fat -n "$1" 2>&1); rc=$?
+    echo "$out"
+    [ $rc = 0 ] && return 0
+    [ $rc = 1 ] && ! echo "$out" | grep -vE \
+        '^$|^fsck\.fat |^There is no label in boot sector, but there is volume label|^  Auto-copying volume label from root|^Leaving filesystem unchanged\.$|: [0-9]+ files, [0-9]+/[0-9]+ clusters$'
+}
+for f in ext2 ext3 ext4 FAT32 FAT UDF SampleFS; do
     # a fixed VHD is the plain disk followed by a footer
     loop=$(losetup -f --show -r -P "$f.vhd"); p=${loop}p1
     # the device of the partition appears a moment later
@@ -17,6 +27,14 @@ for f in ext2 ext3 ext4 FAT32 SampleFS; do
     FAT32)
         [ "$(blkid -p -s LABEL -o value "$p")" = TEST ] || fail "$f: label"
         fsck.fat -n "$p" || fail "$f: fsck.fat" ;;
+    FAT)
+        [ "$(blkid -p -s VERSION -o value "$p")" = FAT16 ] || fail "$f: version"
+        [ "$(blkid -p -s LABEL -o value "$p")" = TEST ] || fail "$f: label"
+        check_fat "$p" || fail "$f: fsck.fat" ;;
+    UDF)
+        [ "$(blkid -p -s TYPE -o value "$p")" = udf ] || fail "$f: type"
+        [ "$(blkid -p -s LABEL -o value "$p")" = TEST ] || fail "$f: label"
+        blkid -p "$p" ;;
     SampleFS)
         [ "$(dd if="$p" bs=1 skip=65536 count=8 status=none)" = SAMPLEFS ] || fail "$f" ;;
     esac

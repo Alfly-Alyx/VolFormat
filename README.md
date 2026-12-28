@@ -7,8 +7,8 @@ Formats a disk in Windows with any filesystem that is installed.
 The list in the format dialog of Windows is fixed, a filesystem driver can't
 add its own filesystem there. VolFormat is a separate program with an open list:
 
-- **NTFS, exFAT and FAT32** are included, with all their allocation unit sizes
-  and without the 32 GB limit for FAT32.
+- **NTFS, exFAT, FAT32, FAT (FAT16) and UDF** are included, with all their
+  allocation unit sizes and without the 32 GB limit for FAT32.
 - **ReFS** is in the list if the installed Windows can create it.
 - **Any filesystem driver** can add its filesystems. This takes a registry key
   and a DLL with one function, see
@@ -42,10 +42,17 @@ These are the limits of the filesystems, VolFormat adds none:
 | NTFS | 512 bytes to 2 MB | 2^32 - 1 allocation units |
 | exFAT | 512 bytes to 32 MB | 2^32 - 11 allocation units |
 | FAT32 | 512 bytes to 64 KB | 2 TB, or 16 TB on disks with sectors of 4096 bytes |
+| FAT | 512 bytes to 64 KB, or 256 KB on disks with sectors of 4096 bytes | 4 GB, or 16 GB on disks with sectors of 4096 bytes |
+| UDF | the size of a sector | 2 TB, or 16 TB on disks with sectors of 4096 bytes |
 | ReFS | 4 KB or 64 KB | 35 PB |
 
 - FAT32 needs at least 65525 allocation units, this is about 33 MB.
-- NTFS and exFAT are created by Windows itself (`fmifs.dll`). Units over 64 KB
+- FAT is FAT16, or FAT12 on volumes under 16 MB. It is only in the list for
+  volumes that are small enough. Above 2 GB it needs units of 64 KB, which some
+  old devices can't read.
+- UDF is not in the list for larger volumes, Windows would only use a part of
+  them.
+- NTFS, exFAT, FAT and UDF are created by Windows itself (`fmifs.dll`). Units over 64 KB
   for NTFS need Windows 10 version 1709 or later.
 - ReFS is created by the `format` command of Windows. It needs about 1.1 GB.
 
@@ -58,7 +65,6 @@ These are the limits of the filesystems, VolFormat adds none:
   of a driver, if the driver has registered one.
 - It can't undo a format. A cancelled format leaves a volume that must be
   formatted again.
-- FAT12, FAT16 and UDF are not included.
 - ReFS only appears in editions of Windows that can create it: Windows Server,
   Enterprise and Pro for Workstations. VolFormat reads this from the license of
   Windows and does not work around it. A Dev Drive can't be created.
@@ -68,8 +74,8 @@ These are the limits of the filesystems, VolFormat adds none:
 - A ReFS volume created by a recent Windows can be unreadable in an older one.
 - The list only has local disks with a drive letter: no network drives, CDs,
   DVDs or letters made with `subst`. A volume without a letter can be given as
-  `VolFormat \Device\HarddiskVolume3`, but not for NTFS, exFAT and ReFS, because
-  Windows only formats them by letter.
+  `VolFormat \Device\HarddiskVolume3`, but only for FAT32 and the
+  filesystems of drivers, because Windows formats the others by letter.
 - The filesystem and its options can only be selected in the window, not on the
   command line. The window is in English only.
 - It needs administrator rights.
@@ -81,10 +87,11 @@ These are the limits of the filesystems, VolFormat adds none:
 - During a format, automatic sleep is blocked, but not sleep that the user
   starts or that closing the lid starts.
 - If the drive was exchanged after the confirmation, VolFormat refuses to format
-  it. For NTFS, exFAT and ReFS a very short moment is not covered, between this
-  check and the start of the function in Windows.
+  it. For NTFS, exFAT, FAT, UDF and ReFS a very short moment is not covered,
+  between this check and the start of the function in Windows.
 
-**Version 1.0.1**, the published one, does not have the last two protections: it
+**Version 1.0.1**, the published one, does not have FAT and UDF, and does not
+have the last two protections: it
 does not check the drive again after the confirmation, and the computer can go
 to sleep during a format. Both are corrected in the source code, but not
 released yet.

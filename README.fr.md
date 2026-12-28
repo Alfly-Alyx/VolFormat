@@ -8,8 +8,8 @@ La liste de la fenêtre de formatage de Windows est figée : un driver ne peut p
 y ajouter son système de fichiers. VolFormat est un programme séparé, dont la
 liste est ouverte :
 
-- **NTFS, exFAT et FAT32** sont inclus, avec toutes leurs tailles d'unité
-  d'allocation et sans la limite de 32 Go pour le FAT32.
+- **NTFS, exFAT, FAT32, FAT (FAT16) et UDF** sont inclus, avec toutes leurs
+  tailles d'unité d'allocation et sans la limite de 32 Go pour le FAT32.
 - **ReFS** est dans la liste si le Windows installé sait le créer.
 - **Tout driver de système de fichiers** peut ajouter les siens. Il lui faut une
   clé de registre et une DLL avec une seule fonction, voir
@@ -45,10 +45,17 @@ Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
 | NTFS | 512 octets à 2 Mo | 2^32 - 1 unités d'allocation |
 | exFAT | 512 octets à 32 Mo | 2^32 - 11 unités d'allocation |
 | FAT32 | 512 octets à 64 Ko | 2 To, ou 16 To avec des secteurs de 4096 octets |
+| FAT | 512 octets à 64 Ko, ou 256 Ko avec des secteurs de 4096 octets | 4 Go, ou 16 Go avec des secteurs de 4096 octets |
+| UDF | la taille d'un secteur | 2 To, ou 16 To avec des secteurs de 4096 octets |
 | ReFS | 4 Ko ou 64 Ko | 35 Po |
 
 - Le FAT32 demande au moins 65525 unités d'allocation, soit environ 33 Mo.
-- NTFS et exFAT sont créés par Windows lui-même (`fmifs.dll`). Pour NTFS, les
+- FAT désigne le FAT16, ou le FAT12 sur un volume de moins de 16 Mo. Il n'est dans
+  la liste que pour les volumes assez petits. Au-dessus de 2 Go, il lui faut des
+  unités de 64 Ko, que certains anciens appareils ne savent pas lire.
+- UDF n'est pas dans la liste pour les volumes plus grands : Windows n'en
+  utiliserait qu'une partie.
+- NTFS, exFAT, FAT et UDF sont créés par Windows lui-même (`fmifs.dll`). Pour NTFS, les
   unités de plus de 64 Ko demandent Windows 10 version 1709 ou plus récent.
 - ReFS est créé par la commande `format` de Windows. Il demande environ 1,1 Go.
 
@@ -63,7 +70,6 @@ Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
   inscrit un.
 - Il ne peut pas annuler un formatage terminé. Un formatage interrompu laisse un
   volume à reformater.
-- FAT12, FAT16 et UDF ne sont pas inclus.
 - ReFS n'apparaît que dans les éditions de Windows qui savent le créer : Windows
   Server, Entreprise et Pro pour les stations de travail. VolFormat le lit dans
   la licence de Windows et ne la contourne pas. Il ne crée pas de Dev Drive.
@@ -74,8 +80,9 @@ Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
   plus ancien.
 - La liste ne montre que les disques locaux qui ont une lettre : pas de lecteur
   réseau, de CD, de DVD ni de lettre créée par `subst`. Un volume sans lettre
-  peut être indiqué par `VolFormat \Device\HarddiskVolume3`, mais pas pour NTFS,
-  exFAT et ReFS, que Windows ne formate que par leur lettre.
+  peut être indiqué par `VolFormat \Device\HarddiskVolume3`, mais seulement
+  pour le FAT32 et les systèmes de fichiers des drivers : Windows ne formate les
+  autres que par leur lettre.
 - Le système de fichiers et ses options se choisissent seulement dans la fenêtre,
   pas en ligne de commande. La fenêtre est uniquement en anglais.
 - Il demande les droits d'administrateur.
@@ -89,11 +96,11 @@ Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
 - Pendant un formatage, la veille automatique est bloquée, mais pas celle que
   l'utilisateur lance ou que déclenche la fermeture du capot.
 - Si le disque a été échangé après la confirmation, VolFormat refuse de le
-  formater. Pour NTFS, exFAT et ReFS, un très court instant n'est pas couvert,
-  entre ce contrôle et le début de la fonction de Windows.
+  formater. Pour NTFS, exFAT, FAT, UDF et ReFS, un très court instant n'est pas
+  couvert, entre ce contrôle et le début de la fonction de Windows.
 
-**La version 1.0.1**, celle qui est publiée, n'a pas ces deux dernières
-protections : elle ne revérifie pas le disque après la confirmation, et
+**La version 1.0.1**, celle qui est publiée, n'a ni FAT, ni UDF, ni ces deux
+dernières protections : elle ne revérifie pas le disque après la confirmation, et
 l'ordinateur peut se mettre en veille pendant un formatage. Les deux sont
 corrigés dans le code source, mais pas encore publiés.
 

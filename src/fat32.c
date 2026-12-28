@@ -79,6 +79,13 @@ static DWORD ConvertLabel(PCWSTR Label, char *Target)
     return ERROR_SUCCESS;
 }
 
+DWORD Fat32CheckLabel(PCWSTR Label)
+{
+    char Target[11];
+
+    return ConvertLabel(Label, Target);
+}
+
 static DWORD ConvertError(int rc)
 {
     switch (rc) {

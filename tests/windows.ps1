@@ -61,7 +61,10 @@ function current($id) {
 }
 function pick($id, $text) {
     $w = main; $c = [UI]::GetDlgItem($w, $id)
-    if ([int][UI]::SendMessageW($c, 0x14D, [IntPtr](-1), $text) -lt 0) { "FAIL '$text' is not in the list"; $script:bad++ }
+    # the whole text, FAT is also the start of FAT32
+    $n = [int][UI]::SendMessageW($c, 0x158, [IntPtr](-1), $text)
+    [void][UI]::SendMessageW($c, 0x14E, [IntPtr]$n, [IntPtr]0)
+    if ($n -lt 0) { "FAIL '$text' is not in the list"; $script:bad++ }
     [void][UI]::SendMessageW($w, 0x111, [IntPtr](0x10000 + $id), $c)
 }
 function shot($name) {
@@ -149,7 +152,7 @@ $script:app = Get-Process VolFormat -ErrorAction SilentlyContinue | select -Firs
 check "started from the menu" ($null -ne $app) True
 check "window title" ([UI]::Text((main))) VolFormat
 check "drive from the menu" (current $idDrive) 'X:*'
-check "file systems" ((items $idFs) -join ' ') 'NTFS exFAT FAT32 ReFS ext2 ext3 ext4 SampleFS'
+check "file systems" ((items $idFs) -join ' ') 'NTFS exFAT FAT32 UDF ReFS ext2 ext3 ext4 SampleFS'
 check "no system drive" @(@(items $idDrive) -like 'C:*').Count 0
 [void][UI]::SetForegroundWindow((main)); Start-Sleep 1; shot window
 check "answer no" (run FAT32 0 X @(7)) 'ALL DATA*X: * Msft Virtual Disk Format it as FAT32?'
@@ -222,11 +225,15 @@ start-app X:
 check "FAT32" (run FAT32 0 MAX) '*Format complete.'
 use "FAT32 2 TB" X FAT32 MAX 32768
 "size: $((Get-Volume X).Size)"
+check "UDF" (run UDF 0 MAX) '*Format complete.'
+use "UDF 2 TB" X UDF MAX 512
+check "UDF size" ([math]::Round((Get-Volume X).Size / 1GB)) 2048
 close-app; drop "$w\max.vhdx"; Remove-Item "$w\max.vhdx"
 
 "--- 20 TB"
 make "$w\huge.vhdx" 20971520 gpt X
 start-app X:
+check "no FAT and UDF" @(@(items $idFs) | ? { $_ -in 'FAT', 'UDF' }).Count 0
 check "FAT32 refused" (run FAT32 0 X) '*too large for this file system*'
 check "exFAT" (run exFAT 0 HUGE) '*Format complete.'
 use "exFAT 20 TB" X exFAT HUGE
@@ -263,13 +270,55 @@ start-app X:
 check "ReFS too small" (run ReFS 0 X) '*too small for this file system*'
 close-app; drop "$w\refs.vhdx"; Remove-Item "$w\refs.vhdx"
 
+"--- FAT and UDF"
+make "$w\fat.vhdx" 5000 mbr X
+function resize($mb) {
+    dp "select vdisk file=$w\fat.vhdx" "clean" "convert mbr" "create partition primary size=$mb" "assign letter=X"; Start-Sleep 3
+}
+foreach ($t in @(8, 2048), @(100, 2048), @(2000, 32768), @(4095, 65536)) {
+    resize $t[0]; start-app X:
+    check "FAT, $($t[0]) MB" (run FAT 0 'old card') '*Format complete.'
+    use "FAT, $($t[0]) MB" X FAT 'OLD CARD' $t[1]
+    check "FAT partition type" (Get-Partition -DriveLetter X).MbrType 14
+    check "current file system" (current $idFs) FAT
+    if ($t[0] -eq 4095) {
+        check "FAT, not FAT32 instead" (run FAT 1024 X) '*too large for this file system*'
+        check "still formatted" (Get-Volume X).FileSystemLabel 'OLD CARD'
+        check "FAT over FAT32" (run FAT32 0 X) '*Format complete.'
+        check "FAT over UDF" (run UDF 0 X) '*Format complete.'
+        check "FAT again" (run FAT 65536 AGAIN) '*Format complete.'
+        use "FAT again" X FAT AGAIN 65536
+    }
+    close-app
+}
+resize 4097; start-app X:
+check "no FAT over 4 GB" (@(items $idFs) -contains 'FAT') False
+check "UDF" (run UDF 0 'A label for UDF') '*Format complete.'
+use UDF X UDF 'A label for UDF' 512
+check "UDF partition type" (Get-Partition -DriveLetter X).MbrType 7
+check "current file system" (current $idFs) UDF
+foreach ($f in 'NTFS', 'exFAT', 'FAT32') {
+    check "$f over UDF" (run $f 0 OLD) '*Format complete.'; use "$f over UDF" X $f OLD
+    check "UDF over $f" (run UDF 0 NEW) '*Format complete.'; use "UDF over $f" X UDF NEW
+}
+$h = [IO.File]::Open("X:\open.txt", 'Create', 'ReadWrite', 'ReadWrite')
+check "in use, UDF" (run UDF 0 FORCED @(6, 6)) '*anyway? | Format complete.'
+try { $h.Close() } catch { }
+close-app; resize 300; start-app X:
+foreach ($f in 'FAT', 'UDF') {
+    check "$f, bad label" (run $f 0 'a/b') '*characters that this file system*'
+    check "$f, all sectors" (run $f 0 FULL @(6) 0) '*Format complete.'
+    use "$f, all sectors" X $f FULL
+}
+close-app; drop "$w\fat.vhdx"; Remove-Item "$w\fat.vhdx"
+
 "--- filesystems of libraries, checked on Linux afterwards"
-foreach ($f in 'ext2', 'ext3', 'ext4', 'SampleFS', 'FAT32') {
+foreach ($f in 'ext2', 'ext3', 'ext4', 'SampleFS', 'FAT32', 'FAT', 'UDF') {
     $file = "$Out\$f.vhd"
     make $file 300 mbr X fixed
     start-app X:
     check "$f too small" (run FAT32 32768 X) '*too small for this file system*'
-    if ($f -ne 'FAT32') { foreach ($old in 'exFAT', 'NTFS', 'FAT32') { check "$f over $old, first $old" (run $old 0 OLD) '*Format complete.'; check "$f over $old" (run $f 0 OVER) '*Format complete.' } }
+    if ($f -notin 'FAT32', 'FAT', 'UDF') { foreach ($old in 'exFAT', 'NTFS', 'FAT32') { check "$f over $old, first $old" (run $old 0 OLD) '*Format complete.'; check "$f over $old" (run $f 0 OVER) '*Format complete.' } }
     check "$f" (run $f 0 TEST) '*Format complete.'
     close-app; drop $file
 }

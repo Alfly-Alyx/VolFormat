@@ -76,7 +76,7 @@ VolFormat shows the text of Windows for all other codes.
 
     HKEY_LOCAL_MACHINE\SOFTWARE\VolFormat\FileSystems\<name>
 
-`<name>` is what the list shows, up to 31 characters. NTFS, exFAT and FAT32 are
+`<name>` is what the list shows, up to 31 characters. NTFS, exFAT, FAT32, FAT and UDF are
 taken. Add one key for each filesystem.
 
 | Value | Type | |

@@ -10,4 +10,7 @@
 /* the same interface as the libraries for other filesystems */
 DWORD WINAPI Fat32FormatVolume(const VOLFMT_REQUEST *Request);
 
+/* the error for a label that FAT32 and FAT can't have */
+DWORD Fat32CheckLabel(PCWSTR Label);
+
 #endif /* _FAT32_H_ */
