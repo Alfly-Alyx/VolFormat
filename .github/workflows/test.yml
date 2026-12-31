@@ -10,7 +10,7 @@ jobs:
       - run: sudo apt-get install -y dosfstools >/dev/null; sudo tests/mkfat.sh
   windows:
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: microsoft/setup-msbuild@v2

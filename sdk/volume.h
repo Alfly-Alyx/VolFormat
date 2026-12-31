@@ -46,13 +46,22 @@ DWORD VolumeFlush(PVOLUME Volume);
 /* unlocks the volume, Windows then looks for a filesystem on it again */
 void VolumeRelease(const VOLFMT_REQUEST *Request, PVOLUME Volume);
 
+/* the types of partitions that fit the new filesystem and stay as they are */
+typedef enum _VOLUME_KEEP {
+    VOLUME_KEEP_NONE,       /* Windows filesystems */
+    VOLUME_KEEP_LINUX,      /* filesystems of Linux */
+    VOLUME_KEEP_APPLE       /* APFS, HFS and HFS+ */
+} VOLUME_KEEP;
+
 /*
- * Changes the type of the partition: to MbrType on a MBR disk, and from a
- * Linux type to a normal Windows partition on a GPT disk. Windows gives no
- * drive letter to a partition with a Linux type. Does nothing for types that
- * are not used for ordinary filesystems.
+ * Changes the type of the partition after a successful format, to MbrType on a
+ * MBR disk and to a normal Windows partition on a GPT disk. Windows gives no
+ * drive letter to a partition with a type of another system. Does nothing for
+ * the types of Windows itself, like recovery partitions.
+ *
+ * VolFormat does this after each format, also with the library of a driver.
  */
-DWORD VolumeSetType(PCWSTR Name, BYTE MbrType);
+DWORD VolumeSetType(PCWSTR Name, BYTE MbrType, VOLUME_KEEP Keep);
 
 #ifdef __cplusplus
 }

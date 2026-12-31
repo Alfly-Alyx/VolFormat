@@ -90,6 +90,10 @@ These are the limits of the filesystems, VolFormat adds none:
 
 - It formats existing volumes. It does not create, delete or resize partitions,
   a new disk needs a partition first ("Disk Management" in Windows).
+  After a successful format it only changes the type of a partition from another
+  system, like Mac or Linux, if that doesn't fit the new file system. Otherwise
+  Windows gives it no drive letter. The letter can be another one the next time
+  the disk is connected.
 - It does not check, repair or convert a filesystem itself. It installs a library
   (`uraw.dll`, since version 1.1) that lets `chkdsk` of Windows use the checker
   of a driver, if the driver has registered one.

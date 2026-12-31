@@ -67,6 +67,11 @@ VolFormat shows the text of Windows for all other codes.
   window.
 - VolFormat already refuses the volumes that Windows needs, and asks the user
   for confirmation.
+- After a successful format VolFormat gives a partition from another system the
+  type of a normal Windows partition, so that it keeps a drive letter. Mac types
+  stay for names that begin with `APFS` or `HFS`, Linux types for all other
+  libraries except `FATX` and `XTAF`. The driver itself has to give letters to
+  partitions with these types.
 - VolFormat runs as administrator. The DLL must be in a directory where only
   administrators can write, like `Program Files`.
 - Build the DLL for the architecture of Windows: x64, ARM64 or x86. VolFormat is

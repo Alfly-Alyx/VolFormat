@@ -96,6 +96,10 @@ Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
 - Il formate des volumes existants. Il ne crée, ne supprime et ne redimensionne
   pas de partition : un disque neuf doit d'abord en recevoir une (« Gestion des
   disques » de Windows).
+  Après un formatage réussi, il change seulement le type d'une partition venant
+  d'un autre système, comme Mac ou Linux, s'il ne convient pas au nouveau système
+  de fichiers. Sans cela, Windows ne lui donne pas de lettre. La lettre peut être
+  différente au branchement suivant du disque.
 - Il ne vérifie, ne répare et ne convertit pas lui-même un système de fichiers. Il
   installe une bibliothèque (`uraw.dll`, depuis la version 1.1) qui permet
   au `chkdsk` de Windows d'utiliser le vérificateur d'un driver, si celui-ci en a

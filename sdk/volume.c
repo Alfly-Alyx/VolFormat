@@ -263,17 +263,110 @@ void VolumeRelease(const VOLFMT_REQUEST *Request, PVOLUME Volume)
     }
 }
 
-DWORD VolumeSetType(PCWSTR Name, BYTE MbrType)
+static BOOL IsOneOf(const GUID *Type, const GUID *Types, int Count)
 {
-    static const GUID BasicData =
+    int i;
+
+    for (i = 0; i < Count; i++) {
+        if (memcmp(Type, &Types[i], sizeof(GUID)) == 0) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static const GUID BasicData =
+    {0xEBD0A0A2, 0xB9E5, 0x4433,
+        {0x87, 0xC0, 0x68, 0xB6, 0xB7, 0x26, 0x99, 0xC7}};
+
+static BOOL ReplaceGptType(const GUID *Type, VOLUME_KEEP Keep)
+{
+    /* Windows has a use of its own for these */
+    static const GUID Microsoft[] = {
+        /* basic data, nothing to change */
         {0xEBD0A0A2, 0xB9E5, 0x4433,
-            {0x87, 0xC0, 0x68, 0xB6, 0xB7, 0x26, 0x99, 0xC7}};
-    static const GUID LinuxData =
+            {0x87, 0xC0, 0x68, 0xB6, 0xB7, 0x26, 0x99, 0xC7}},
+        /* EFI system partition */
+        {0xC12A7328, 0xF81F, 0x11D2,
+            {0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9, 0x3B}},
+        /* reserved partition */
+        {0xE3C9E316, 0x0B5C, 0x4DB8,
+            {0x81, 0x7D, 0xF9, 0x2D, 0xF0, 0x02, 0x15, 0xAE}},
+        /* recovery environment */
+        {0xDE94BBA4, 0x06D1, 0x4D40,
+            {0xA1, 0x6A, 0xBF, 0xD5, 0x01, 0x79, 0xD6, 0xAC}},
+        /* dynamic disk, metadata and data */
+        {0x5808C8AA, 0x7E8F, 0x42E0,
+            {0x85, 0xD2, 0xE1, 0xE9, 0x04, 0x34, 0xCF, 0xB3}},
+        {0xAF9B60A0, 0x1431, 0x4F62,
+            {0xBC, 0x68, 0x33, 0x11, 0x71, 0x4A, 0x69, 0xAD}},
+        /* storage spaces */
+        {0xE75CAF8F, 0xF680, 0x4CEE,
+            {0xAF, 0xA3, 0xB0, 0x01, 0xE5, 0x6E, 0xFC, 0x2D}},
+        /* cluster metadata */
+        {0xDB97DBA9, 0x0840, 0x4BAE,
+            {0x97, 0xF0, 0xFF, 0xB9, 0xA3, 0x27, 0xC7, 0xE1}}
+    };
+    static const GUID Linux[] = {
+        /* data */
         {0x0FC63DAF, 0x8483, 0x4772,
-            {0x8E, 0x79, 0x3D, 0x69, 0xD8, 0x47, 0x7D, 0xE4}};
-    /* FAT12, FAT16, NTFS, FAT32 and Linux */
+            {0x8E, 0x79, 0x3D, 0x69, 0xD8, 0x47, 0x7D, 0xE4}},
+        /* /home */
+        {0x933AC7E1, 0x2EB4, 0x4F13,
+            {0xB8, 0x44, 0x0E, 0x14, 0xE2, 0xAE, 0xF9, 0x15}},
+        /* /srv */
+        {0x3B8F8425, 0x20E0, 0x4F3B,
+            {0x90, 0x7F, 0x1A, 0x25, 0xA7, 0x6F, 0x98, 0xE8}},
+        /* / for x64, x86 and ARM64 */
+        {0x4F68BCE3, 0xE8CD, 0x4DB1,
+            {0x96, 0xE7, 0xFB, 0xCA, 0xF9, 0x84, 0xB7, 0x09}},
+        {0x44479540, 0xF297, 0x41B2,
+            {0x9A, 0xF7, 0xD1, 0x31, 0xD5, 0xF0, 0x45, 0x8A}},
+        {0xB921B045, 0x1DF0, 0x41C3,
+            {0xAF, 0x44, 0x4C, 0x6F, 0x28, 0x0D, 0x3F, 0xAE}}
+    };
+    static const GUID Apple[] = {
+        /* APFS */
+        {0x7C3457EF, 0x0000, 0x11AA,
+            {0xAA, 0x11, 0x00, 0x30, 0x65, 0x43, 0xEC, 0xAC}},
+        /* HFS and HFS+ */
+        {0x48465300, 0x0000, 0x11AA,
+            {0xAA, 0x11, 0x00, 0x30, 0x65, 0x43, 0xEC, 0xAC}}
+    };
+
+    if (IsOneOf(Type, Microsoft, ARRAYSIZE(Microsoft))) {
+        return FALSE;
+    }
+    if (Keep == VOLUME_KEEP_LINUX) {
+        return !IsOneOf(Type, Linux, ARRAYSIZE(Linux));
+    }
+    if (Keep == VOLUME_KEEP_APPLE) {
+        return !IsOneOf(Type, Apple, ARRAYSIZE(Apple));
+    }
+    return TRUE;
+}
+
+static BOOL ReplaceMbrType(BYTE Type, VOLUME_KEEP Keep)
+{
+    /*
+     * FAT12, FAT16, NTFS and FAT32, then Linux: swap, data, LVM and RAID, then
+     * FreeBSD, OpenBSD and NetBSD, then Mac: UFS, boot and HFS+. Others can be
+     * hidden on purpose, or belong to the manufacturer of the computer.
+     */
     static const BYTE Ordinary[] = {0x01, 0x04, 0x06, 0x07, 0x0B, 0x0C, 0x0E,
-                                    0x83};
+                                    0x82, 0x83, 0x8E, 0xFD,
+                                    0xA5, 0xA6, 0xA9,
+                                    0xA8, 0xAB, 0xAF};
+
+    if ((Keep == VOLUME_KEEP_LINUX && Type == 0x83) ||
+        (Keep == VOLUME_KEEP_APPLE && Type == 0xAF)) {
+        return FALSE;
+    }
+    return memchr(Ordinary, Type, sizeof(Ordinary)) != NULL;
+}
+
+DWORD VolumeSetType(PCWSTR Name, BYTE MbrType, VOLUME_KEEP Keep)
+{
     PARTITION_INFORMATION_EX    Old;
     SET_PARTITION_INFORMATION_EX New;
     HANDLE                      Handle;
@@ -293,13 +386,13 @@ DWORD VolumeSetType(PCWSTR Name, BYTE MbrType)
         if (Old.PartitionStyle == PARTITION_STYLE_GPT) {
             New.Gpt = Old.Gpt;
             New.Gpt.PartitionType = BasicData;
-            Change = memcmp(&Old.Gpt.PartitionType, &LinuxData,
-                            sizeof(GUID)) == 0;
+            /* the upper 16 bits have another meaning for each type */
+            New.Gpt.Attributes &= 0x0000FFFFFFFFFFFFULL;
+            Change = ReplaceGptType(&Old.Gpt.PartitionType, Keep);
         } else if (Old.PartitionStyle == PARTITION_STYLE_MBR) {
             New.Mbr.PartitionType = MbrType;
             Change = Old.Mbr.PartitionType != MbrType &&
-                     memchr(Ordinary, Old.Mbr.PartitionType,
-                            sizeof(Ordinary)) != NULL;
+                     ReplaceMbrType(Old.Mbr.PartitionType, Keep);
         }
     }
     if (Change) {

@@ -2,7 +2,8 @@
 # Only for a disposable machine: needs administrator rights and diskpart.
 #
 # windows.ps1 -Setup VolFormat-setup.exe -Sample samplefs.dll -Ext uext.dll -Out directory
-param($Setup, $Sample, $Ext, $Out)
+#             [-AllTypes: more types of partitions, 15 minutes longer]
+param($Setup, $Sample, $Ext, $Out, [switch]$AllTypes)
 
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type @"
@@ -364,6 +365,118 @@ $q = Get-Partition -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber
 check "partition type" $q.GptType '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'
 check "unique id unchanged" $q.Guid $p.Guid
 drop "$w\linux.vhdx"
+
+"--- partition types of other systems"
+$basic = '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'
+$hfs = '{48465300-0000-11aa-aa11-00306543ecac}'; $apfs = '{7c3457ef-0000-11aa-aa11-00306543ecac}'
+$linux = '{0fc63daf-8483-4772-8e79-3d69d8477de4}'; $lhome = '{933ac7e1-2eb4-4f13-b844-0e14e2aef915}'
+$solaris = '{6a898cc3-1dd2-11b2-99a6-080020736631}'
+function type-of($d, $n) { $q = Get-Partition -DiskNumber $d -PartitionNumber $n; if ($q.GptType) { $q.GptType } else { $q.MbrType } }
+Add-Type -Namespace N -Name D -MemberDefinition @"
+[DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool DefineDosDeviceW(int f, string n, string t);
+[DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern uint QueryDosDeviceW(string n, System.Text.StringBuilder t, uint c);
+"@
+# Windows gives no letters to these partitions, and doesn't free one that is
+# assigned to them when the disk is removed. So the letters are only defined here.
+function set-letters {
+    $script:links = @{}
+    for ($i = 0; $i -lt $parts.Count; $i++) {
+        $sb = New-Object Text.StringBuilder 512; [void][N.D]::QueryDosDeviceW("Harddisk${disk}Partition$($parts[$i])", $sb, 512)
+        $links["$('KLMNOPQRST'[$i]):"] = "$sb"
+        if (!"$sb" -or ![N.D]::DefineDosDeviceW(1, "$('KLMNOPQRST'[$i]):", "$sb")) { "FAIL no letter for partition $($parts[$i])"; $script:bad++ }
+    }
+}
+function remove-letters { foreach ($l in @($links.Keys)) { if (![N.D]::DefineDosDeviceW(7, $l, $links[$l])) { "FAIL $l is still there"; $script:bad++ } }; $script:links = @{} }
+# partitions of a type, each with a letter, as after an access with a Mac driver
+function make-type($style, $type, $n, $mb = 2000) {
+    $logical = $style -eq 'mbr' -and $n -gt 3; $id = "$type".Trim('{}')
+    dp "create vdisk file=$w\type.vhdx maximum=$($n * ($mb + 100) + 100) type=expandable" "select vdisk file=$w\type.vhdx" "attach vdisk" "convert $style"
+    $script:disk = (Get-DiskImage "$w\type.vhdx").Number
+    $lines = @("select disk $disk"); if ($logical) { $lines += 'create partition extended' }
+    # a logical partition can only get its type afterwards, without a letter until then
+    for ($i = 0; $i -lt $n; $i++) { $lines += if ($logical) { "create partition logical size=$mb", "set id=$id override" } else { "create partition primary size=$mb id=$id" } }
+    dp 'automount disable'; dp @lines; Start-Sleep 3
+    dp "select vdisk file=$w\type.vhdx" 'detach vdisk' 'automount enable' "select vdisk file=$w\type.vhdx" 'attach vdisk'; Start-Sleep 5
+    $script:disk = (Get-DiskImage "$w\type.vhdx").Number
+    $script:parts = @(Get-Partition -DiskNumber $disk | ? { $_.Size -gt ($mb - 100) * 1MB -and $_.Size -lt ($mb + 50) * 1MB } | sort Offset | select -Expand PartitionNumber)
+    if ($parts.Count -ne $n) { "FAIL $($parts.Count) partitions, expected $n"; exit 1 }
+    set-letters
+}
+function replug { remove-letters; drop "$w\type.vhdx"; Start-Sleep 2; dp "select vdisk file=$w\type.vhdx" "attach vdisk"; Start-Sleep 5; $script:disk = (Get-DiskImage "$w\type.vhdx").Number }
+function drop-type { remove-letters; drop "$w\type.vhdx"; Remove-Item "$w\type.vhdx" }
+function letter-of($n) { "$((Get-Partition -DiskNumber $disk -PartitionNumber $n).DriveLetter)".Trim([char]0, ' ') }
+foreach ($n in 'APFS', 'HFS+', 'FATX') { add $n $Sample '4096' }
+$formats = 'NTFS', 'exFAT', 'FAT32', 'FAT', 'UDF', 'ReFS', 'ext4', 'APFS', 'HFS+', 'FATX'
+$types = @('gpt', $hfs), @('mbr', 'af')
+if ($AllTypes) { $types += @('gpt', $basic), @('gpt', $apfs), @('gpt', $linux), @('gpt', $lhome), @('gpt', $solaris), @('mbr', '07'), @('mbr', '83') }
+foreach ($t in $types) {
+    $style, $type = $t; $name = "$style $($type.Substring(0, [math]::Min(9, $type.Length)).Trim('{'))"
+    make-type $style $type $formats.Count
+    for ($i = 0; $i -lt $formats.Count; $i++) {
+        $f = $formats[$i]; $l = 'KLMNOPQRST'[$i]
+        $want = if ($style -eq 'gpt') { $basic } elseif ($f -eq 'FAT32') { 12 } elseif ($f -eq 'FAT') { 14 } else { 7 }
+        if ($f -in 'APFS', 'HFS+' -and $type -in $hfs, $apfs) { $want = $type }
+        if ($f -in 'APFS', 'HFS+' -and $type -eq 'af') { $want = 175 }
+        if ($f -eq 'ext4' -and $type -in $linux, $lhome) { $want = $type }
+        if ($f -eq 'ext4' -and $type -eq '83') { $want = 131 }
+        $id = (Get-Partition -DiskNumber $disk -PartitionNumber $parts[$i]).Guid
+        start-app "${l}:"
+        check "$name, $f" (run $f 0 TYPE) '*Format complete.'
+        close-app; Update-Disk $disk
+        check "$name, $f, type" (type-of $disk $parts[$i]) $want
+        check "$name, $f, unique id" ((Get-Partition -DiskNumber $disk -PartitionNumber $parts[$i]).Guid -eq $id) True
+        if ($i -lt 6) {
+            # Get-Volume and Write-VolumeCache don't find a volume of a changed type before the replug
+            $b = [Text.Encoding]::ASCII.GetBytes($f); $h = [IO.File]::Create("${l}:\kept.txt"); $h.Write($b, 0, $b.Length); $h.Flush($true); $h.Close()
+        }
+    }
+    # Windows chooses a letter the first time, and has to keep it after that
+    $first = @{}
+    foreach ($turn in 1, 2) {
+        replug
+        for ($i = 0; $i -lt $formats.Count; $i++) {
+            $f = $formats[$i]; $got = letter-of $parts[$i]
+            if ($turn -eq 1) { $first[$i] = $got }
+            # a type that fits its filesystem is left to the driver
+            if ((type-of $disk $parts[$i]) -notin $basic, 7, 12, 14) { "     $name, $f, letter after replug ${turn}: '$got'"; continue }
+            check "$name, $f, letter after replug $turn" $got $(if ($turn -eq 1) { '[A-Z]' } else { $first[$i] })
+            if ($i -lt 6 -and $got) { check "$name, $f, file after replug $turn" (Get-Content "${got}:\kept.txt" -ErrorAction SilentlyContinue) $f }
+        }
+    }
+    drop-type
+}
+"--- the type stays when the format does not succeed"
+foreach ($t in @('gpt', $hfs, $hfs), @('mbr', 'af', 175)) {
+    make-type $t[0] $t[1] 1
+    start-app K:
+    check "$($t[0]), answer no" (run NTFS 0 X @(7)) 'ALL DATA*'
+    check "$($t[0]), bad label" (run FAT32 0 'a/b') '*characters that this file system*'
+    check "$($t[0]), too small" (run FAT32 65536 X) '*too small for this file system*'
+    close-app; Update-Disk $disk
+    check "$($t[0]), type" (type-of $disk $parts[0]) $t[2]
+    drop-type
+    # large enough that the format doesn't end first
+    make-type $t[0] $t[1] 1 100000
+    start-app K:
+    foreach ($f in 'FAT32', 'NTFS') {
+        pick $idFs $f; [void][UI]::SendMessageW([UI]::GetDlgItem((main), $idQuick), 0xF1, [IntPtr]0, [IntPtr]0)
+        press (main) 1; for ($i = 0; $i -lt 50 -and !(box); $i++) { Start-Sleep -Milliseconds 100 }
+        press (box) 6; Start-Sleep 2; press (main) 2
+        for ($i = 0; $i -lt 600; $i++) { Start-Sleep -Milliseconds 100; if ([UI]::IsWindowEnabled([UI]::GetDlgItem((main), 1))) { break } }
+        check "$($t[0]), cancel $f" ([UI]::Text([UI]::GetDlgItem((main), $idLog))) '*Cancelled. The*'
+    }
+    close-app; Update-Disk $disk
+    check "$($t[0]), type after cancel" (type-of $disk $parts[0]) $t[2]
+    drop-type
+}
+"--- protected partitions"
+foreach ($t in @('gpt', '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'), @('gpt', '{de94bba4-06d1-4d40-a16a-bfd50179d6ac}'), @('mbr', '27')) {
+    make-type $t[0] $t[1] 1
+    start-app K:; check "$($t -join ' ')" (box-text (box)) "This drive can't be formatted.*"
+    press (box) 2; [void]$app.WaitForExit(10000)
+    drop-type
+}
+foreach ($n in 'APFS', 'HFS+', 'FATX') { Remove-Item "$key\$n" -Recurse }
 
 "--- refused drives"
 subst S: C:\Windows\Temp

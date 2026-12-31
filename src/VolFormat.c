@@ -1092,6 +1092,20 @@ static BOOL CALLBACK FormatProgress(PVOID Context, ULONG Percent)
     return !Cancelled;
 }
 
+/* the systems a filesystem is for expect their own type of partition */
+static VOLUME_KEEP KeepType(const FILESYSTEM *Fs)
+{
+    if (Fs->Library[0] == 0 || IsFileSystem(Fs, L"FATX") ||
+        IsFileSystem(Fs, L"XTAF")) {
+        return VOLUME_KEEP_NONE;
+    }
+    if (wcsncmp(Fs->Name, L"APFS", 4) == 0 ||
+        wcsncmp(Fs->Name, L"HFS", 3) == 0) {
+        return VOLUME_KEEP_APPLE;
+    }
+    return VOLUME_KEEP_LINUX;
+}
+
 static DWORD WINAPI FormatThread(LPVOID Parameter)
 {
     DWORD rc;
@@ -1118,13 +1132,13 @@ static DWORD WINAPI FormatThread(LPVOID Parameter)
     }
 
     /*
-     * Otherwise a former Linux partition gets no drive letter. WinBtrfs
-     * doesn't look at the type.
+     * Otherwise a former Mac or Linux partition loses its drive letter.
+     * WinBtrfs doesn't look at the type.
      */
-    if (rc == ERROR_SUCCESS && FileSystem->Library[0] == 0 &&
-        FileSystem->Function != BtrfsFormatVolume) {
+    if (rc == ERROR_SUCCESS && FileSystem->Function != BtrfsFormatVolume) {
         VolumeSetType(Volume, FileSystem->Function ? 0x0C :
-                              IsFileSystem(FileSystem, L"FAT") ? 0x0E : 0x07);
+                              IsFileSystem(FileSystem, L"FAT") ? 0x0E : 0x07,
+                      KeepType(FileSystem));
     }
 
     SetThreadExecutionState(ES_CONTINUOUS);
