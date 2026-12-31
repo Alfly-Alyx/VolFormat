@@ -129,7 +129,7 @@ is missing. Everything it needs:
 | | |
 |---|---|
 | Is it installed? | `DisplayVersion` in `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VolFormat` exists. Use the 64-bit view of the registry on 64-bit Windows. |
-| Address | `https://github.com/Alfly-Alyx/VolFormat/releases/download/v<version>/VolFormat-setup.exe` |
+| Address | `https://github.com/Alfly-Alyx/VolFormat-windows/releases/download/v<version>/VolFormat-setup.exe` |
 | SHA-256 | same address with `.sha256` at the end |
 | Silent installation | `VolFormat-setup.exe /S`, as administrator |
 | Exit code | 0 if it is installed or a newer version already was, 3 if the files could not be written, other values for other errors |

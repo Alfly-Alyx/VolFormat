@@ -146,7 +146,7 @@ $old = leftovers
 
 "--- update of the published 1.0.1"
 $first = "$pwd\VolFormat-1.0.1.exe"
-Invoke-WebRequest https://github.com/Alfly-Alyx/VolFormat/releases/download/v1.0.1/VolFormat-setup.exe -OutFile $first
+Invoke-WebRequest https://github.com/Alfly-Alyx/VolFormat-windows/releases/download/v1.0.1/VolFormat-setup.exe -OutFile $first
 check "file" (hash $first) f04a837def155709ca5b3a8fea1d11fdeef5083f2708d68b9289eea0871e141d
 check "setup of 1.0.1" (Start-Process $first /S -Wait -PassThru).ExitCode 0
 check "version" (Get-ItemProperty $uninstall).DisplayVersion 1.0.1

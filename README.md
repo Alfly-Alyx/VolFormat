@@ -180,8 +180,8 @@ for `x86`, `x64` and `ARM64`. The files are created in `build`. Then run
 
 This project is open source. You can reuse it, modify it and share it. If
 possible, propose your changes here, with an
-[issue](https://github.com/Alfly-Alyx/VolFormat/issues) or a
-[pull request](https://github.com/Alfly-Alyx/VolFormat/pulls), so that everyone
+[issue](https://github.com/Alfly-Alyx/VolFormat-windows/issues) or a
+[pull request](https://github.com/Alfly-Alyx/VolFormat-windows/pulls), so that everyone
 benefits from them.
 
 ## License

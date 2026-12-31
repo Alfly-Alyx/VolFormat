@@ -193,8 +193,8 @@ ensuite `makensis setup\volformat.nsi` (NSIS 3) pour créer l'installateur.
 
 Ce projet est open source. Vous pouvez le reprendre, le modifier et le partager.
 Si possible, proposez vos changements ici, par une
-[issue](https://github.com/Alfly-Alyx/VolFormat/issues) ou une
-[pull request](https://github.com/Alfly-Alyx/VolFormat/pulls), pour que tout le
+[issue](https://github.com/Alfly-Alyx/VolFormat-windows/issues) ou une
+[pull request](https://github.com/Alfly-Alyx/VolFormat-windows/pulls), pour que tout le
 monde en profite.
 
 ## Licence
