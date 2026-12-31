@@ -67,8 +67,10 @@
   <ItemGroup>
     <ClCompile Include="defrag.c" />
     <ClCompile Include="..\chkdsk\driver.c" />
+    <ClCompile Include="..\chkdsk\btrfs.c" />
     <ClCompile Include="..\chkdsk\signature.c" />
     <ClInclude Include="..\chkdsk\driver.h" />
+    <ClInclude Include="..\chkdsk\btrfs.h" />
     <ClInclude Include="..\chkdsk\signature.h" />
     <ClInclude Include="..\sdk\volchk.h" />
     <ClInclude Include="..\sdk\volopt.h" />

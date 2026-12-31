@@ -61,6 +61,7 @@
 #define IDS_ERROR_LABEL_LONG    238
 #define IDS_ERROR_LABEL         239
 #define IDS_ERROR_CHANGED       240
+#define IDS_BTRFS_MOUNTED       241
 
 /* explanations of the filesystems, up to 399 characters */
 #define IDS_TIP_NTFS            300
@@ -83,6 +84,7 @@
 #define IDS_TIP_HFS             317
 #define IDS_TIP_FAT             318
 #define IDS_TIP_UDF             319
+#define IDS_TIP_BTRFS           320
 
 /* the installation program writes this number into the registry */
 #define IDS_MENU                400

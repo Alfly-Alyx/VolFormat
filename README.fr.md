@@ -11,6 +11,8 @@ liste est ouverte :
 - **NTFS, exFAT, FAT32, FAT (FAT16) et UDF** sont inclus, avec toutes leurs
   tailles d'unité d'allocation et sans la limite de 32 Go pour le FAT32.
 - **ReFS** est dans la liste si le Windows installé sait le créer.
+- **Btrfs** est dans la liste si le driver
+  [WinBtrfs](https://github.com/maharmstone/btrfs) est installé et actif.
 - **Tout driver de système de fichiers** peut ajouter les siens. Il lui faut une
   clé de registre et une DLL avec une seule fonction, voir
   [Adding a filesystem](docs/adding-a-filesystem.md) (en anglais).
@@ -34,6 +36,9 @@ Dans la liste ouverte des systèmes de fichiers, laisser le curseur sur l'un d'e
 affiche une infobulle : systèmes et appareils visés, et limites. Le programme suit
 la langue de Windows, en français ou en anglais, et reste en anglais pour toutes
 les autres.
+
+Avec WinBtrfs, `chkdsk X: /F` compare un volume Btrfs à ses sommes de contrôle et
+répare ce qui a une seconde copie intacte, et `defrag X: /L` lance le TRIM.
 
 **Le formatage efface tout le volume.** VolFormat demande confirmation avant de
 commencer. Il refuse le volume de Windows et les partitions de démarrage, EFI,
@@ -73,6 +78,7 @@ Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
 | FAT | 512 octets à 64 Ko, ou 256 Ko avec des secteurs de 4096 octets | 4 Go, ou 16 Go avec des secteurs de 4096 octets |
 | UDF | la taille d'un secteur | 2 To, ou 16 To avec des secteurs de 4096 octets |
 | ReFS | 4 Ko ou 64 Ko | 35 Po |
+| Btrfs | 4 Ko, ou la taille d'un secteur si elle est plus grande | 16 Eo |
 
 - Le FAT32 demande au moins 65525 unités d'allocation, soit environ 33 Mo.
 - FAT désigne le FAT16, ou le FAT12 sur un volume de moins de 16 Mo. Il n'est dans
@@ -83,6 +89,7 @@ Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
 - NTFS, exFAT, FAT et UDF sont créés par Windows lui-même (`fmifs.dll`). Pour NTFS, les
   unités de plus de 64 Ko demandent Windows 10 version 1709 ou plus récent.
 - ReFS est créé par la commande `format` de Windows. Il demande environ 1,1 Go.
+- Btrfs est créé par WinBtrfs. Il demande au moins 128 Mo.
 
 ### Ce que VolFormat ne fait pas
 
@@ -103,6 +110,17 @@ Ce sont celles des systèmes de fichiers, VolFormat n'en ajoute aucune :
   monter](https://support.microsoft.com/help/5130741).
 - Un volume ReFS créé par un Windows récent peut être illisible sous un Windows
   plus ancien.
+- WinBtrfs est un projet séparé. VolFormat ne le contient pas, ne l'installe pas et
+  ne le modifie pas. Il ne propose pour Btrfs que ce que WinBtrfs sait faire :
+  - WinBtrfs ne défragmente pas : `defrag` refuse `/D` et `/A` pour Btrfs.
+  - Il ne sait pas vérifier sans écrire : `chkdsk` sans `/F` ne vérifie rien et le
+    dit. Avec `/F`, un fichier abîmé sans seconde copie est seulement signalé.
+  - Un volume que WinBtrfs utilise ne peut pas être reformaté : Windows peut
+    s'arrêter sur un écran bleu pendant que WinBtrfs 1.10 démonte un volume, et
+    son propre `format` a le même problème. Il faut d'abord désinstaller ou
+    désactiver WinBtrfs, puis redémarrer Windows. VolFormat peut ensuite le
+    formater dans un autre système de fichiers.
+  - Seuls les volumes sur un seul disque peuvent être créés, pas de RAID.
 - La liste ne montre que les disques locaux qui ont une lettre : pas de lecteur
   réseau, de CD, de DVD ni de lettre créée par `subst`. Un volume sans lettre
   peut être indiqué par `VolFormat \Device\HarddiskVolume3`, mais seulement
@@ -139,6 +157,8 @@ virtuels. Ils ne couvrent pas :
   éditions qui ne savent pas le créer
 - `defrag X:` avec le programme d'un vrai driver, un faux programme le remplace.
   Cet essai tourne aussi sous Windows Server 2025
+- Btrfs, qui a son propre essai, lancé à la main. Il a été fait sous Windows Server
+  2022 et 2025 avec WinBtrfs 1.10
 - les vrais disques, les clés USB et les lecteurs de cartes
 - les versions x86 et ARM64, qui sont seulement compilées
 - l'installateur et le menu du clic droit sous un Windows en français
@@ -163,7 +183,7 @@ ensuite `makensis setup\volformat.nsi` (NSIS 3) pour créer l'installateur.
 | `sdk` | ce qu'il faut à un driver pour ajouter son système de fichiers |
 | `samples` | une petite bibliothèque comme point de départ |
 | `setup` | l'installateur |
-| `tests` | les essais, lancés sur GitHub à chaque envoi de code |
+| `tests` | les essais, lancés sur GitHub à chaque envoi de code, sauf ceux de Btrfs, lancés à la main |
 
 ## Contribuer
 

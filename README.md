@@ -10,6 +10,8 @@ add its own filesystem there. VolFormat is a separate program with an open list:
 - **NTFS, exFAT, FAT32, FAT (FAT16) and UDF** are included, with all their
   allocation unit sizes and without the 32 GB limit for FAT32.
 - **ReFS** is in the list if the installed Windows can create it.
+- **Btrfs** is in the list if the driver
+  [WinBtrfs](https://github.com/maharmstone/btrfs) is installed and running.
 - **Any filesystem driver** can add its filesystems. This takes a registry key
   and a DLL with one function, see
   [Adding a filesystem](docs/adding-a-filesystem.md).
@@ -30,6 +32,9 @@ entry in the start menu, and `VolFormat X:` starts it for a drive.
 Open the list of file systems and leave the cursor on one of them: a tooltip
 explains for which systems and devices it is, and its limits. The program is in
 the language of Windows, English or French, and in English for all others.
+
+With WinBtrfs, `chkdsk X: /F` compares a Btrfs volume with its checksums and
+repairs what has a second good copy, and `defrag X: /L` trims it.
 
 **Formatting deletes everything on the volume.** VolFormat asks before it
 starts. It refuses the volume of Windows and the boot, EFI, reserved and
@@ -68,6 +73,7 @@ These are the limits of the filesystems, VolFormat adds none:
 | FAT | 512 bytes to 64 KB, or 256 KB on disks with sectors of 4096 bytes | 4 GB, or 16 GB on disks with sectors of 4096 bytes |
 | UDF | the size of a sector | 2 TB, or 16 TB on disks with sectors of 4096 bytes |
 | ReFS | 4 KB or 64 KB | 35 PB |
+| Btrfs | 4 KB, or the size of a sector if it is larger | 16 EB |
 
 - FAT32 needs at least 65525 allocation units, this is about 33 MB.
 - FAT is FAT16, or FAT12 on volumes under 16 MB. It is only in the list for
@@ -78,6 +84,7 @@ These are the limits of the filesystems, VolFormat adds none:
 - NTFS, exFAT, FAT and UDF are created by Windows itself (`fmifs.dll`). Units over 64 KB
   for NTFS need Windows 10 version 1709 or later.
 - ReFS is created by the `format` command of Windows. It needs about 1.1 GB.
+- Btrfs is created by WinBtrfs. It needs at least 128 MB.
 
 ### What VolFormat does not do
 
@@ -95,6 +102,16 @@ These are the limits of the filesystems, VolFormat adds none:
   not support it there and [will refuse to mount
   it](https://support.microsoft.com/help/5130741).
 - A ReFS volume created by a recent Windows can be unreadable in an older one.
+- WinBtrfs is a separate project. VolFormat does not contain, install or change
+  it, and Btrfs is only offered for what WinBtrfs can do:
+  - It can't defragment, so `defrag` refuses `/D` and `/A` for Btrfs.
+  - It can't check without writing, so `chkdsk` without `/F` checks nothing and
+    says so. With `/F`, damaged files that have no second copy are only named.
+  - A volume that WinBtrfs is using can't be formatted again. Windows can stop
+    with a blue screen while WinBtrfs 1.10 dismounts a volume, its own `format`
+    has the same problem. Uninstall or disable WinBtrfs and restart Windows
+    first, then VolFormat can format it with another file system.
+  - Only volumes on one disk can be created, no RAID.
 - The list only has local disks with a drive letter: no network drives, CDs,
   DVDs or letters made with `subst`. A volume without a letter can be given as
   `VolFormat \Device\HarddiskVolume3`, but only for FAT32 and the
@@ -128,6 +145,8 @@ don't cover:
   that can't create it
 - `defrag X:` with the program of a real driver, the tests have a stand-in. This
   test also runs on Windows Server 2025
+- Btrfs, it has a test of its own that is started by hand. It was run on Windows
+  Server 2022 and 2025 with WinBtrfs 1.10
 - real disks, USB sticks and card readers
 - the x86 and ARM64 versions, they are only compiled
 - the installation program and the right-click menu on a French Windows
@@ -151,7 +170,7 @@ for `x86`, `x64` and `ARM64`. The files are created in `build`. Then run
 | `sdk` | what a driver needs to add its filesystem |
 | `samples` | a small library to start from |
 | `setup` | the installation program |
-| `tests` | tests, they run on GitHub for every push |
+| `tests` | tests, they run on GitHub for every push, those for Btrfs only by hand |
 
 ## Contribute
 

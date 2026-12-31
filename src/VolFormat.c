@@ -3,8 +3,8 @@
  *
  * Windows has a fixed list of filesystems in its own format dialog. This
  * program has NTFS, exFAT, FAT32, FAT and UDF without the restrictions of that
- * dialog, ReFS where Windows can create it, and the filesystems that drivers
- * have added to the registry, see sdk/volfmt.h.
+ * dialog, ReFS where Windows can create it, Btrfs if WinBtrfs is installed, and
+ * the filesystems that drivers have added to the registry, see sdk/volfmt.h.
  *
  * Usage: VolFormat [X: | \Device\...]
  */
@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "../sdk/volume.h"
+#include "btrfs.h"
 #include "fat32.h"
 #include "resource.h"
 
@@ -78,6 +79,10 @@ static const FILESYSTEM OwnFileSystems[] = {
 static const FILESYSTEM ReFS =
     {L"ReFS", L"", NULL, {4 * KB, 64 * KB, 0}, 32, L""};
 
+/* the driver doesn't know VolFormat, so it adds nothing to the registry */
+static const FILESYSTEM Btrfs =
+    {L"Btrfs", L"", BtrfsFormatVolume, {0}, 255, L""};
+
 /*
  * What the list explains about a filesystem, also about those that drivers
  * add. A driver can replace the text with its own in the registry.
@@ -92,6 +97,7 @@ static const struct {
     {L"FAT",                    IDS_TIP_FAT},
     {L"UDF",                    IDS_TIP_UDF},
     {L"ReFS",                   IDS_TIP_REFS},
+    {L"Btrfs",                  IDS_TIP_BTRFS},
     {L"ext2",                   IDS_TIP_EXT2},
     {L"ext3",                   IDS_TIP_EXT3},
     {L"ext4",                   IDS_TIP_EXT4},
@@ -296,6 +302,10 @@ static void LoadFileSystems(void)
     }
     ReadFileSystems(KEY_WOW64_64KEY);
     ReadFileSystems(KEY_WOW64_32KEY);
+    /* the last one, a later version of the driver could add itself */
+    if (BtrfsAvailable()) {
+        AddFileSystem(&Btrfs);
+    }
 }
 
 /*
@@ -551,6 +561,18 @@ static BOOL CanUse(const FILESYSTEM *Fs, WCHAR Letter)
     return Fits(Fs, Name, 0);
 }
 
+static BOOL ReadVolume(PCWSTR Root, PWSTR VolumeLabel, PWSTR Type)
+{
+    if (!GetVolumeInformationW(Root, VolumeLabel, VolumeLabel ? MAX_PATH : 0,
+                               NULL, NULL, NULL, Type, MAX_PATH)) {
+        return FALSE;
+    }
+    if (lstrcmpiW(Type, L"NTFS") == 0 && BtrfsIsMounted(Root)) {
+        lstrcpyW(Type, Btrfs.Name);
+    }
+    return TRUE;
+}
+
 /* size, filesystem and label, like "64 GB exFAT, Backup" */
 static void DescribeVolume(WCHAR Letter, PCWSTR Name, PWSTR Text, size_t Count)
 {
@@ -567,8 +589,7 @@ static void DescribeVolume(WCHAR Letter, PCWSTR Name, PWSTR Text, size_t Count)
 
     if (Letter) {
         Root[0] = Letter;
-        if (!GetVolumeInformationW(Root, VolumeLabel, MAX_PATH, NULL, NULL,
-                                   NULL, Type, MAX_PATH)) {
+        if (!ReadVolume(Root, VolumeLabel, Type)) {
             lstrcpynW(Type, Str(IDS_NOT_FORMATTED), MAX_PATH);
         }
     }
@@ -997,7 +1018,11 @@ static DWORD FormatWithWindows(void)
     if (rc) {
         return rc;
     }
+    rc = BtrfsRemove(&Access);
     VolumeRelease(&Request, &Access);
+    if (rc) {
+        return rc;
+    }
 
     if (IsFileSystem(FileSystem, ReFS.Name)) {
         return FormatWithCommand();
@@ -1092,8 +1117,12 @@ static DWORD WINAPI FormatThread(LPVOID Parameter)
         }
     }
 
-    /* otherwise a former Linux partition gets no drive letter */
-    if (rc == ERROR_SUCCESS && FileSystem->Library[0] == 0) {
+    /*
+     * Otherwise a former Linux partition gets no drive letter. WinBtrfs
+     * doesn't look at the type.
+     */
+    if (rc == ERROR_SUCCESS && FileSystem->Library[0] == 0 &&
+        FileSystem->Function != BtrfsFormatVolume) {
         VolumeSetType(Volume, FileSystem->Function ? 0x0C :
                               IsFileSystem(FileSystem, L"FAT") ? 0x0E : 0x07);
     }
@@ -1218,8 +1247,7 @@ static void OnSelectDrive(void)
     /* start with the filesystem that is on it now */
     if (SelectedLetter()) {
         Root[0] = SelectedLetter();
-        GetVolumeInformationW(Root, NULL, 0, NULL, NULL, NULL,
-                              Current, MAX_PATH);
+        ReadVolume(Root, NULL, Current);
     }
 
     ComboBox_ResetContent(List);
@@ -1279,6 +1307,11 @@ static void OnStart(void)
     if (Letter ? !CanFormat(Letter) : IsSystemVolume(Name)) {
         ForgetVolume();
         Message(MB_OK | MB_ICONERROR, Str(IDS_SYSTEM_VOLUME));
+        return;
+    }
+    if (BtrfsIsDevice(Volume)) {
+        ForgetVolume();
+        Message(MB_OK | MB_ICONERROR, Str(IDS_BTRFS_MOUNTED));
         return;
     }
     if (!CanUse(FileSystem, Letter)) {

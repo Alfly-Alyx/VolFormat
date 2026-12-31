@@ -15,4 +15,9 @@ BEGIN
     IDS_WINDOWS_FAILED      "%ls n'a pas pu être lancé (erreur %lu).\r\n"
     IDS_NO_DIRECTORY        "Le dossier système est introuvable.\r\n"
     IDS_TOO_LONG            "La ligne de commande est trop longue.\r\n"
+    IDS_BTRFS_ONLY_TRIM     "Le driver WinBtrfs ne sait ni analyser ni défragmenter %ls, seulement le TRIM\r\n(/L).\r\n"
+    IDS_BTRFS_NO_TRIM       "%ls (Btrfs) n'accepte pas le TRIM, et le driver WinBtrfs ne sait pas\r\ndéfragmenter. Rien n'a été fait.\r\n"
+    IDS_BTRFS_BUSY          "%ls (Btrfs) est déjà en cours de vérification ou d'optimisation. Réessayez plus\r\ntard.\r\n"
+    IDS_BTRFS_FAILED        "Le driver WinBtrfs n'a pas pu faire le TRIM de %ls (erreur %lu).\r\n"
+    IDS_BTRFS_DONE          "Le driver WinBtrfs a fait le TRIM de l'espace non alloué de %ls\r\n"
 END

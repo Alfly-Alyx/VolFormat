@@ -146,10 +146,11 @@ is missing. Everything it needs:
 
 ### Without a new DLL
 
-If the driver already has a `U<name>.dll` in `System32` for `format X: /fs:<name>`
-(like `ubtrfs.dll` of WinBtrfs), leave out `Library`. VolFormat then uses the
+If the driver already has a `U<name>.dll` in `System32` for `format X: /fs:<name>`,
+leave out `Library`. VolFormat then uses the
 function in Windows that loads this DLL. The volume needs a drive letter for
-this, and it has not been tested yet.
+this, and it has not been tested yet. Btrfs with WinBtrfs doesn't need a key,
+VolFormat, `chkdsk` and `defrag.com` recognize this driver themselves.
 
 ## 3. Checking with chkdsk
 

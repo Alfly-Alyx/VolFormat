@@ -8,6 +8,9 @@
  * see volchk.h. It never writes to a volume itself, and calls nothing unless
  * exactly one library fits.
  *
+ * Btrfs has no such library. Its driver WinBtrfs checks the volume itself, see
+ * btrfs.h.
+ *
  * The x86 version is only for a 32-bit Windows. It must not be installed for
  * the 32-bit chkdsk of a 64-bit one, which can't load the libraries of the
  * drivers. Without it that chkdsk says that it is not available.
@@ -19,6 +22,7 @@
 #include <string.h>
 #include "../sdk/volchk.h"
 #include "driver.h"
+#include "btrfs.h"
 
 /* not with the message object of chkdsk, its functions are not documented */
 static void Print(PCWSTR Format, ...)
@@ -123,6 +127,98 @@ static DWORD LoadChecker(const DRIVER *Checker, HMODULE *Module,
     return ERROR_SUCCESS;
 }
 
+/*
+ * Btrfs
+ */
+
+#define MAXIMUM_FILES   100         /* that are shown */
+
+static volatile LONG    Stopped;
+static ULONG            LastPercent;
+static ULONG            FileCount;
+
+static BOOL WINAPI OnControl(DWORD Type)
+{
+    /* the driver would go on alone, so stop it and wait */
+    if (Type == CTRL_C_EVENT || Type == CTRL_BREAK_EVENT) {
+        InterlockedExchange(&Stopped, TRUE);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static BOOL OnBtrfs(ULONG Percent, PCWSTR File)
+{
+    if (File) {
+        if (FileCount++ < MAXIMUM_FILES) {
+            Print(L"Damaged file: %ls\r\n", File);
+        } else if (FileCount == MAXIMUM_FILES + 1) {
+            Print(L"There are more damaged files.\r\n");
+        }
+    } else if (Percent >= LastPercent + 10) {
+        LastPercent = Percent - Percent % 10;
+        Print(L"%lu percent completed.\r\n", LastPercent);
+    }
+    return !Stopped;
+}
+
+/* sets ExitStatus only if the volume has been checked */
+static DWORD CheckBtrfs(PCWSTR Name, BOOLEAN Fix, PULONG ExitStatus)
+{
+    BTRFS_RESULT    Result;
+    HANDLE          Handle;
+    DWORD           rc;
+
+    rc = BtrfsOpen(Name, &Handle);
+    if (rc) {
+        Print(L"The file system is Btrfs. It can only be checked when the "
+              L"driver WinBtrfs is\r\ninstalled and has mounted the volume. "
+              L"Nothing was checked.\r\n");
+        return rc;
+    }
+    if (!Fix) {
+        CloseHandle(Handle);
+        Print(L"The driver WinBtrfs can't check a volume without correcting "
+              L"it. Nothing was\r\nchecked. Use the option /F, the volume can "
+              L"stay in use.\r\n");
+        return ERROR_NOT_SUPPORTED;
+    }
+
+    Print(L"The driver WinBtrfs compares all files and the file system with "
+          L"their checksums.\r\nErrors are corrected if there is a second "
+          L"copy.\r\n");
+    Stopped = FALSE;
+    LastPercent = FileCount = 0;
+    SetConsoleCtrlHandler(OnControl, TRUE);
+    rc = BtrfsScrub(Handle, OnBtrfs, &Result);
+    SetConsoleCtrlHandler(OnControl, FALSE);
+    CloseHandle(Handle);
+
+    if (rc == ERROR_CANCELLED) {
+        Print(L"The check was stopped before the end.\r\n");
+    } else if (rc == ERROR_WRITE_PROTECT) {
+        Print(L"The volume is read-only, WinBtrfs can't check it.\r\n");
+    } else if (rc == ERROR_NOT_READY) {
+        Print(L"WinBtrfs is already checking or changing this volume. Try "
+              L"again later.\r\n");
+    } else if (rc) {
+        Print(L"WinBtrfs could not check the volume (error %lu).\r\n", rc);
+    }
+    if (rc) {
+        return rc;
+    }
+
+    Print(L"%llu MB checked, %lu errors corrected, %lu errors left.\r\n",
+          Result.Bytes >> 20, Result.Corrected, Result.Left);
+    if (Result.Left) {
+        Print(L"There is no good copy of what is left. Restore the damaged "
+              L"files from a backup.\r\n");
+    }
+    *ExitStatus = Result.Left ? VOLCHK_FAILED :
+                  Result.Corrected ? VOLCHK_FIXED : VOLCHK_CLEAN;
+    return ERROR_SUCCESS;
+}
+
 BOOL WINAPI ChkdskEx(PVOLCHK_STRING Volume, PVOID Message, BOOLEAN Fix,
                      PVOLCHK_OPTIONS Options, PULONG ExitStatus)
 {
@@ -144,6 +240,11 @@ BOOL WINAPI ChkdskEx(PVOLCHK_STRING Volume, PVOID Message, BOOLEAN Fix,
     }
 
     rc = Recognize(Volume->String, &Checker);
+    if (rc == ERROR_SUCCESS && Checker.WinBtrfs) {
+        rc = CheckBtrfs(Volume->String, Fix, ExitStatus);
+        SetLastError(rc);
+        return rc == ERROR_SUCCESS;
+    }
     if (rc == ERROR_SUCCESS) {
         rc = LoadChecker(&Checker, &Module, &Function);
     }

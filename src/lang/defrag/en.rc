@@ -18,4 +18,9 @@ BEGIN
     IDS_WINDOWS_FAILED      "%ls could not be started (error %lu).\r\n"
     IDS_NO_DIRECTORY        "The system directory was not found.\r\n"
     IDS_TOO_LONG            "The command line is too long.\r\n"
+    IDS_BTRFS_ONLY_TRIM     "The driver WinBtrfs can't analyze or defragment %ls, it can only trim (/L).\r\n"
+    IDS_BTRFS_NO_TRIM       "%ls (Btrfs) doesn't support TRIM, and the driver WinBtrfs can't defragment.\r\nNothing was done.\r\n"
+    IDS_BTRFS_BUSY          "%ls (Btrfs) is already being checked or optimized. Try again later.\r\n"
+    IDS_BTRFS_FAILED        "The driver WinBtrfs could not trim %ls (error %lu).\r\n"
+    IDS_BTRFS_DONE          "The driver WinBtrfs has trimmed the unallocated space of %ls\r\n"
 END

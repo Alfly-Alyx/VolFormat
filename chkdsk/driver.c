@@ -7,6 +7,7 @@
 #include <string.h>
 #include "../sdk/volchk.h"
 #include "signature.h"
+#include "btrfs.h"
 #include "driver.h"
 
 typedef struct _VOLUME_READER {
@@ -189,6 +190,23 @@ static DWORD FindInView(SIGNATURE_VOLUME *Volume, REGSAM View, PCWSTR Value,
     return ERROR_SUCCESS;
 }
 
+/* only if nothing else fits, others can leave this signature on the volume */
+static DWORD FindBtrfs(SIGNATURE_VOLUME *Volume, DRIVER Found[2], int *Count)
+{
+    int Match = SignatureMatch(Volume, BTRFS_SIGNATURE);
+
+    if (Match < 0) {
+        return Volume->Error;
+    }
+    if (Match) {
+        memset(&Found[0], 0, sizeof(Found[0]));
+        lstrcpyW(Found[0].Name, BTRFS_NAME);
+        Found[0].WinBtrfs = TRUE;
+        *Count = 1;
+    }
+    return ERROR_SUCCESS;
+}
+
 DWORD FindDriver(PCWSTR Name, PCWSTR Value, BOOL Required, DRIVER Found[2],
                  int *Count, const char **Foreign)
 {
@@ -230,6 +248,9 @@ DWORD FindDriver(PCWSTR Name, PCWSTR Value, BOOL Required, DRIVER Found[2],
         if (rc == ERROR_SUCCESS && *Foreign == NULL) {
             rc = FindInView(&Volume, KEY_WOW64_32KEY, Value, Required, Found,
                             Count);
+        }
+        if (rc == ERROR_SUCCESS && *Foreign == NULL && *Count == 0) {
+            rc = FindBtrfs(&Volume, Found, Count);
         }
 
         /* the driver must be able to lock the volume */

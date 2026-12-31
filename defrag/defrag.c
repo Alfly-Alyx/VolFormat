@@ -10,15 +10,20 @@
  * to defrag.exe with the same command line, unless it is certain that all
  * volumes belong to a driver that is registered, see volopt.h. A doubt or an
  * error of any kind means defrag.exe.
+ *
+ * WinBtrfs registers nothing, but its driver can trim, see chkdsk/btrfs.h.
  */
 
 #include <windows.h>
+#include <winioctl.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "../sdk/volchk.h"
 #include "../sdk/volopt.h"
 #include "../chkdsk/driver.h"
+#include "../chkdsk/btrfs.h"
 #include "resource.h"
 
 #define MAXIMUM_VOLUMES     26
@@ -306,6 +311,7 @@ static BOOL FindTarget(PCWSTR Name, TARGET *Target)
     DRIVER      Found[2];
     const char  *Foreign;
     UINT        Type;
+    HANDLE      Volume;
     int         Count, i;
 
     memset(Target, 0, sizeof(*Target));
@@ -332,6 +338,12 @@ static BOOL FindTarget(PCWSTR Name, TARGET *Target)
     if (FindDriver(Path, VOLOPT_PROGRAM, FALSE, Found, &Count, &Foreign) ||
         Foreign || Count == 0) {
         return FALSE;
+    }
+    if (Found[0].WinBtrfs) {
+        if (BtrfsOpen(Path, &Volume)) {
+            return FALSE;
+        }
+        CloseHandle(Volume);
     }
     Target->Driver = Found[0];
     if (Count > 1) {
@@ -364,6 +376,113 @@ static BOOL ReadArguments(const DRIVER *Driver, PCWSTR Value, PWSTR Text,
     return rc == ERROR_SUCCESS && wcsstr(Text, L"%1") != NULL;
 }
 
+/*
+ * Btrfs
+ */
+
+static int CompareNumbers(const void *a, const void *b)
+{
+    DWORD x = *(const DWORD *)a, y = *(const DWORD *)b;
+
+    return x < y ? -1 : x > y;
+}
+
+/*
+ * Takes the mutex of each disk, see volopt.h. FALSE if one of them is already
+ * being optimized. All are released when this program ends.
+ */
+static BOOL LockDisks(PCWSTR Drive)
+{
+    union {
+        VOLUME_DISK_EXTENTS Extents;
+        BYTE                Data[1024];
+    } Out;
+    WCHAR   Path[16], Name[64];
+    DWORD   Numbers[ARRAYSIZE(Out.Data) / sizeof(DISK_EXTENT)];
+    DWORD   Count = 0, i, Bytes;
+    HANDLE  Handle, Mutex;
+
+    lstrcpyW(Path, L"\\\\.\\");
+    lstrcatW(Path, Drive);
+    Handle = CreateFileW(Path, FILE_READ_ATTRIBUTES,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                         OPEN_EXISTING, 0, NULL);
+    if (Handle != INVALID_HANDLE_VALUE) {
+        if (DeviceIoControl(Handle, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, NULL,
+                            0, &Out, sizeof(Out), &Bytes, NULL)) {
+            Count = min(Out.Extents.NumberOfDiskExtents, ARRAYSIZE(Numbers));
+        }
+        CloseHandle(Handle);
+    }
+    for (i = 0; i < Count; i++) {
+        Numbers[i] = Out.Extents.Extents[i].DiskNumber;
+    }
+    qsort(Numbers, Count, sizeof(Numbers[0]), CompareNumbers);
+
+    for (i = 0; i < Count || i == 0; i++) {
+        if (i && Numbers[i] == Numbers[i - 1]) {
+            continue;
+        }
+        if (Count) {
+            swprintf(Name, ARRAYSIZE(Name), VOLOPT_MUTEX L"%lu", Numbers[i]);
+        } else {
+            lstrcpyW(Name, VOLOPT_MUTEX_NO_DISK);
+        }
+        Mutex = CreateMutexW(NULL, FALSE, Name);
+        if (Mutex == NULL) {
+            return FALSE;
+        }
+        Bytes = WaitForSingleObject(Mutex, 0);
+        if (Bytes != WAIT_OBJECT_0 && Bytes != WAIT_ABANDONED) {
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+/* the driver can't defragment, and it can only analyze with a scrub */
+static int RunBtrfs(const TARGET *Target, const REQUEST *Request)
+{
+    WCHAR   Path[] = L"\\??\\?:";
+    HANDLE  Volume;
+    DWORD   rc;
+    int     Result = 1;
+
+    if (Request->Unavailable) {
+        Print(IDS_OPTIONS, Target->Drive, Target->Driver.Name);
+        return 1;
+    }
+    if (Request->Option != L'L' && Request->Option != L'O') {
+        Print(IDS_BTRFS_ONLY_TRIM, Target->Drive);
+        return 1;
+    }
+
+    Path[4] = Target->Drive[0];
+    rc = BtrfsOpen(Path, &Volume);
+    if (rc) {
+        Print(IDS_BTRFS_FAILED, Target->Drive, rc);
+        return 1;
+    }
+    if (!BtrfsHasTrim(Volume)) {
+        Print(IDS_BTRFS_NO_TRIM, Target->Drive);
+        Result = Request->Option == L'L';
+    } else if (!LockDisks(Target->Drive)) {
+        Print(IDS_BTRFS_BUSY, Target->Drive);
+    } else {
+        rc = BtrfsTrim(Volume);
+        if (rc == ERROR_NOT_READY) {
+            Print(IDS_BTRFS_BUSY, Target->Drive);
+        } else if (rc) {
+            Print(IDS_BTRFS_FAILED, Target->Drive, rc);
+        } else {
+            Print(IDS_BTRFS_DONE, Target->Drive);
+            Result = 0;
+        }
+    }
+    CloseHandle(Volume);
+    return Result;
+}
+
 static int RunDriver(const TARGET *Target, const REQUEST *Request)
 {
     const DRIVER *Driver = &Target->Driver;
@@ -376,6 +495,9 @@ static int RunDriver(const TARGET *Target, const REQUEST *Request)
     if (Target->Conflict) {
         Print(IDS_CONFLICT, Target->Drive, Driver->Name, Target->Other);
         return 1;
+    }
+    if (Driver->WinBtrfs) {
+        return RunBtrfs(Target, Request);
     }
     if (Driver->File[0] == 0) {
         Print(IDS_NO_PROGRAM, Driver->Name,

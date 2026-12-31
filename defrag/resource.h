@@ -9,3 +9,8 @@
 #define IDS_WINDOWS_FAILED  107
 #define IDS_NO_DIRECTORY    108
 #define IDS_TOO_LONG        109
+#define IDS_BTRFS_ONLY_TRIM 110
+#define IDS_BTRFS_NO_TRIM   111
+#define IDS_BTRFS_BUSY      112
+#define IDS_BTRFS_FAILED    113
+#define IDS_BTRFS_DONE      114

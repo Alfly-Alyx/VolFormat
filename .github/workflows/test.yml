@@ -110,7 +110,7 @@ jobs:
           echo #define TEST_DEFRAG L"C:\\optimizer.exe"> t\test.h
           copy t\optimizer.exe C:\optimizer.exe
           rc /nologo /fo t\defrag.res defrag\defrag.rc || exit /b 1
-          cl /nologo /MT /W3 /D_CRT_SECURE_NO_WARNINGS /DUNICODE /D_UNICODE /FI%CD%\t\test.h /Fot\ /Fet\defrag_test.com defrag\defrag.c chkdsk\driver.c chkdsk\signature.c t\defrag.res advapi32.lib user32.lib || exit /b 1
+          cl /nologo /MT /W3 /D_CRT_SECURE_NO_WARNINGS /DUNICODE /D_UNICODE /FI%CD%\t\test.h /Fot\ /Fet\defrag_test.com defrag\defrag.c chkdsk\driver.c chkdsk\btrfs.c chkdsk\signature.c t\defrag.res advapi32.lib user32.lib || exit /b 1
       - name: test
         shell: pwsh
         run: ./tests/defrag.ps1 -Build $pwd\build\Release\x64 -Tools $pwd\t

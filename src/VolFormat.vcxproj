@@ -65,9 +65,11 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="VolFormat.c" />
+    <ClCompile Include="btrfs.c" />
     <ClCompile Include="fat32.c" />
     <ClCompile Include="mkfat.c" />
     <ClCompile Include="..\sdk\volume.c" />
+    <ClInclude Include="btrfs.h" />
     <ClInclude Include="fat32.h" />
     <ClInclude Include="mkfat.h" />
     <ClInclude Include="resource.h" />
