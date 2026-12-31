@@ -5,9 +5,7 @@
 ;
 ; "VolFormat-setup.exe /S" installs without a window. The exit code is 0 only
 ; if everything is installed, or a newer version already is. Drivers can use
-; this, see docs/adding-a-filesystem.md. defrag.com is only installed if the
-; user selects it, or with /DEFRAG=1. An update keeps what is there, and
-; /DEFRAG=0 removes it.
+; this, see docs/adding-a-filesystem.md.
 
 Unicode true
 !include "MUI2.nsh"
@@ -15,7 +13,6 @@ Unicode true
 !include "WordFunc.nsh"
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
-!include "Sections.nsh"
 
 !define NAME        "VolFormat"
 !define VERSION     "1.1"
@@ -33,8 +30,6 @@ RequestExecutionLevel admin
 ShowInstDetails show
 
 !define MUI_ICON "..\src\VolFormat.ico"
-!define MUI_COMPONENTSPAGE_SMALLDESC
-!insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -59,7 +54,6 @@ Function ${un}.onInit
     ${EndIf}
     !if "${un}" == ""
         Call CheckVersion
-        Call SelectDefrag
     !endif
 FunctionEnd
 !macroend
@@ -273,8 +267,7 @@ Function InstallDefrag
     !insertmacro WriteSystemFile "defrag.com"
 FunctionEnd
 
-Section "${NAME}" SEC_MAIN
-    SectionIn RO
+Section
     ClearErrors
     SetOutPath $INSTDIR
     ${If} ${IsNativeARM64}
@@ -289,6 +282,11 @@ Section "${NAME}" SEC_MAIN
         SetErrors
     ${Else}
         Call InstallUraw
+        ${If} ${Errors}
+            SetErrors
+        ${Else}
+            Call InstallDefrag
+        ${EndIf}
     ${EndIf}
     ; for example when VolFormat is running
     ${If} ${Errors}
@@ -315,59 +313,6 @@ Section "${NAME}" SEC_MAIN
     WriteRegDWORD HKLM "${UNINSTALL}" "NoModify" 1
     WriteRegDWORD HKLM "${UNINSTALL}" "NoRepair" 1
 SectionEnd
-
-; Not selected by default. "defrag" then starts this file instead of defrag.exe,
-; also for scripts and for the disks of Windows, so the user must want it.
-Section /o "$(DefragName)" SEC_DEFRAG
-    Call InstallDefrag
-    ${If} ${Errors}
-        SetErrorLevel 3
-        Abort "$(NotWritten)"
-    ${EndIf}
-SectionEnd
-
-; the user does not want it any more
-Section "-"
-    ${IfNot} ${SectionIsSelected} ${SEC_DEFRAG}
-    ${AndIf} ${FileExists} "$System\defrag.com"
-        StrCpy $8 "defrag.com"
-        StrCpy $9 "defrag"
-        Call IsOurs
-        ${If} $0 = 1
-            Call MoveAway
-            ${If} ${Errors}
-                SetErrorLevel 3
-                Abort "$(NotWritten)"
-            ${EndIf}
-        ${EndIf}
-    ${EndIf}
-SectionEnd
-
-!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-    !insertmacro MUI_DESCRIPTION_TEXT ${SEC_MAIN} "$(MainText)"
-    !insertmacro MUI_DESCRIPTION_TEXT ${SEC_DEFRAG} "$(DefragText)"
-!insertmacro MUI_FUNCTION_DESCRIPTION_END
-
-; An update keeps defrag.com. A driver that installs VolFormat with /S does not
-; add it.
-Function SelectDefrag
-    StrCpy $8 "defrag.com"
-    StrCpy $9 "defrag"
-    StrCpy $0 0
-    ${If} ${FileExists} "$System\defrag.com"
-        Call IsOurs
-    ${EndIf}
-    ${GetParameters} $1
-    ClearErrors
-    ${GetOptions} $1 "/DEFRAG=" $2
-    ${IfNot} ${Errors}
-        StrCpy $0 $2
-    ${EndIf}
-    ClearErrors
-    ${If} $0 = 1
-        !insertmacro SelectSection ${SEC_DEFRAG}
-    ${EndIf}
-FunctionEnd
 
 ; Deletes the key $0 in HKLM if there is nothing in it. "DeleteRegKey /ifempty"
 ; only looks for keys, and would also delete one that still has values.

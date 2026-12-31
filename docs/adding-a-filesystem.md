@@ -217,14 +217,15 @@ Server 2022 only.
 ## 4. Optimizing with defrag
 
 Optional, and only with a later version than VolFormat 1.1. defrag of Windows
-refuses every filesystem that is not from Microsoft. VolFormat can install
+refuses every filesystem that is not from Microsoft. VolFormat installs
 `defrag.com`, which Windows starts when somebody types `defrag X:`. If the volume
 belongs to a driver, it starts the program of this driver. Everything else goes
 to `defrag.exe` of Windows with the same command line.
+It is always installed together with VolFormat, also with `/S`. The section "The
+defrag command" in the [README](../README.md) has the details for users.
 
-The user must select it in the installation program of VolFormat, so it can be
-missing. The driver optimizes its volumes automatically without it. A driver must
-**not** install, replace or delete `defrag.com`, or select it for the user.
+The driver still optimizes its volumes automatically without it. A driver must
+**not** install, replace or delete `defrag.com`.
 
 The values are in the same key as those for chkdsk. `Signatures` is needed,
 `Library` is not:

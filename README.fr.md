@@ -35,16 +35,29 @@ affiche une infobulle : systèmes et appareils visés, et limites. Le programme 
 la langue de Windows, en français ou en anglais, et reste en anglais pour toutes
 les autres.
 
-Le programme d'installation a une option, décochée au départ : `defrag X:` dans
-l'invite de commandes optimise alors aussi les disques des drivers qui le
-permettent. Elle ajoute `defrag.com` dans le dossier système, sans modifier de
-fichier de Windows. Tous les autres disques et options vont au `defrag.exe` de
-Windows. « Optimiser les lecteurs » dans l'Explorateur ne peut pas être étendu et
-refuse toujours les disques des drivers.
-
 **Le formatage efface tout le volume.** VolFormat demande confirmation avant de
 commencer. Il refuse le volume de Windows et les partitions de démarrage, EFI,
 réservées et de récupération.
+
+### La commande defrag
+
+VolFormat installe toujours `defrag.com` dans le dossier système (depuis la
+version qui suit la 1.1). Windows le lance quand on tape `defrag` sans extension
+dans l'invite de commandes ou dans PowerShell, ou quand un script l'écrit ainsi :
+
+- Pour le disque d'un driver qui le permet, `defrag X:` lance le programme
+  d'optimisation de ce driver. `/A`, `/D`, `/L` et `/O` marchent si le driver les
+  propose.
+- Pour tout le reste, comme NTFS, `/C`, `/E` et les options inconnues, il lance le
+  `defrag.exe` de Windows avec les mêmes options. L'affichage et le code de retour
+  sont ceux de `defrag.exe`.
+- Avec des disques des deux sortes dans une même commande, seul `defrag.exe` est
+  lancé, et un message indique le disque qui demande une commande à part.
+
+Aucun fichier de Windows n'est modifié. `defrag.exe` avec son extension,
+« Optimiser les lecteurs » et l'optimisation planifiée de Windows marchent comme
+avant et refusent toujours les disques des drivers. Désinstaller VolFormat retire
+aussi `defrag.com`. Le `defrag.com` d'un autre programme n'est jamais remplacé.
 
 ## Limites
 
@@ -124,6 +137,8 @@ virtuels. Ils ne couvrent pas :
 - Windows 10, Windows 11 et les autres versions de Windows Server. ReFS a aussi
   été essayé sous Windows Server 2025 et Windows 11 Entreprise, mais pas sous les
   éditions qui ne savent pas le créer
+- `defrag X:` avec le programme d'un vrai driver, un faux programme le remplace.
+  Cet essai tourne aussi sous Windows Server 2025
 - les vrais disques, les clés USB et les lecteurs de cartes
 - les versions x86 et ARM64, qui sont seulement compilées
 - l'installateur et le menu du clic droit sous un Windows en français

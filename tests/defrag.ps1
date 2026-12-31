@@ -11,7 +11,8 @@ $script:bad = 0
 function check($what, $got, $want) {
     if ("$got" -ceq "$want") { "OK   $what" } else { "FAIL $what = $got, expected $want"; $script:bad++ }
 }
-function dp { $args | Set-Content dp.txt; $o = diskpart /s dp.txt; if ($LASTEXITCODE) { "diskpart: $o"; $script:bad++ } }
+# diskpart can return an error although it says that the disk is detached
+function dp { $args | Set-Content dp.txt; $o = diskpart /s dp.txt; if ($LASTEXITCODE -and "$o" -notlike '*successfully detached*') { "diskpart: $o"; $script:bad++ } }
 # nothing changes the command line here
 function start-raw($file, $line, $in) {
     $i = [Diagnostics.ProcessStartInfo]::new($file, $line)

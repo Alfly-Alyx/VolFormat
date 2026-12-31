@@ -13,7 +13,7 @@ $sys = "$env:SystemRoot\System32"; $uraw = "$sys\uraw.dll"
 $uninstall = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VolFormat'
 $key = 'HKLM:\SOFTWARE\VolFormat\Checkers'
 function hash($f) { if (Test-Path $f) { (Get-FileHash $f).Hash } else { 'none' } }
-function install($options = '') { (Start-Process $Setup "/S $options" -Wait -PassThru).ExitCode }
+function install { (Start-Process $Setup /S -Wait -PassThru).ExitCode }
 function remove { Start-Process "$env:ProgramFiles\VolFormat\Uninstall.exe" /S -Wait; Start-Sleep 5 }
 function leftovers { @(Get-ChildItem $sys -Filter 'ns*.tmp').Count + @(Get-ChildItem $sys -Filter '*.new').Count }
 $old = leftovers
@@ -120,31 +120,23 @@ Remove-Item $key -Recurse
 "--- defrag.com"
 $defrag = "$sys\defrag.com"; $exe = hash "$sys\defrag.exe"
 check "setup" (install) 0
-check "not without being asked" (hash $defrag) none
-check "setup with it" (install '/DEFRAG=1') 0
 $com = hash $defrag
 check "defrag.com" ("$((Get-Item $defrag).VersionInfo.ProductName) $((Get-Item $defrag).VersionInfo.InternalName)") 'VolFormat defrag'
 check "version" (Get-Item $defrag).VersionInfo.ProductVersion (Get-ItemProperty $uninstall).DisplayVersion
 check "nothing for 32-bit programs" (Test-Path "$env:SystemRoot\SysWOW64\defrag.com") False
-check "update without the option" (install) 0
-check "is kept" (hash $defrag) $com
-check "setup that removes it" (install '/DEFRAG=0') 0
-check "removed" (hash $defrag) none
-check "uraw.dll stays" (hash $uraw) $ours
-check "setup with it" (install '/DEFRAG=1') 0
 $p = Start-Process $defrag 'C: /A /V' -PassThru -WindowStyle Hidden
 check "setup, in use or just finished" (install) 0
 $p.WaitForExit()
 check "defrag.com" (hash $defrag) $com
 $lock = [IO.File]::Open($defrag, 'Open', 'Read', 'Read')
 check "setup, can't be written" (install) 3
-check "setup, can't be removed" (install '/DEFRAG=0') 3
 $lock.Close()
 check "defrag.com" (hash $defrag) $com
 remove
 check "removed with VolFormat" (hash $defrag) none
 Copy-Item $Other $defrag
-foreach ($o in '', '/DEFRAG=1', '/DEFRAG=0') { check "defrag.com of another program, setup $o" (install $o) 0; check "defrag.com" (hash $defrag) $foreign }
+check "defrag.com of another program, setup" (install) 0
+check "defrag.com" (hash $defrag) $foreign
 remove
 check "after removal" (hash $defrag) $foreign
 Remove-Item $defrag
@@ -163,6 +155,7 @@ $new = (Get-ItemProperty $uninstall).DisplayVersion
 check "newer version" ([version]$new -gt [version]'1.0.1') True
 check "version of VolFormat.exe" (Get-Item "$env:ProgramFiles\VolFormat\VolFormat.exe").VersionInfo.ProductVersion $new
 check "version of uraw.dll" (Get-Item $uraw).VersionInfo.ProductVersion $new
+check "version of defrag.com" (Get-Item $defrag).VersionInfo.ProductVersion $new
 remove
 check "removed" (Test-Path $uninstall) False
 

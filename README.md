@@ -31,15 +31,28 @@ Open the list of file systems and leave the cursor on one of them: a tooltip
 explains for which systems and devices it is, and its limits. The program is in
 the language of Windows, English or French, and in English for all others.
 
-The installation program has an option that is not selected at first: `defrag X:`
-in the command prompt then also optimizes the disks of drivers that support it.
-It adds `defrag.com` to the system directory, no file of Windows is changed. All
-other disks and options go to the `defrag.exe` of Windows. "Optimize Drives" in
-the Explorer can't be extended, it still refuses the disks of drivers.
-
 **Formatting deletes everything on the volume.** VolFormat asks before it
 starts. It refuses the volume of Windows and the boot, EFI, reserved and
 recovery partitions.
+
+### The defrag command
+
+VolFormat always installs `defrag.com` in the system directory (since the version
+after 1.1). Windows starts it when `defrag` is typed without an extension in the
+command prompt or in PowerShell, or used like this in a script:
+
+- For the disk of a driver that supports it, `defrag X:` starts the optimization
+  program of this driver. `/A`, `/D`, `/L` and `/O` work if the driver has them.
+- For everything else, like NTFS, `/C`, `/E` and unknown options, it starts
+  `defrag.exe` of Windows with the same options. The output and the exit code are
+  those of `defrag.exe`.
+- With disks of both kinds in one command, only `defrag.exe` is started, and a
+  message says which disk needs a command of its own.
+
+No file of Windows is changed. `defrag.exe` with its extension, "Optimize Drives"
+and the scheduled optimization of Windows work as before and still refuse the
+disks of drivers. Removing VolFormat also removes `defrag.com`. A `defrag.com` of
+another program is never replaced.
 
 ## Limits
 
@@ -113,6 +126,8 @@ don't cover:
 - Windows 10, Windows 11 and other versions of Windows Server. ReFS was also
   tried on Windows Server 2025 and Windows 11 Enterprise, but not on editions
   that can't create it
+- `defrag X:` with the program of a real driver, the tests have a stand-in. This
+  test also runs on Windows Server 2025
 - real disks, USB sticks and card readers
 - the x86 and ARM64 versions, they are only compiled
 - the installation program and the right-click menu on a French Windows

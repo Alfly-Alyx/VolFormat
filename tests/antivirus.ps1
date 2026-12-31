@@ -32,7 +32,7 @@ try { [IO.File]::WriteAllText("$dir\eicar.com", $eicar) } catch { "write: $_" }
 
 "--- real-time protection: copy, start, wait"
 Copy-Item $Setup "$dir\setup.exe"
-"setup $((Start-Process "$dir\setup.exe" '/S /DEFRAG=1' -Wait -PassThru).ExitCode)"
+"setup $((Start-Process "$dir\setup.exe" /S -Wait -PassThru).ExitCode)"
 Copy-Item $File "$dir\defrag.com"
 foreach ($i in 1..3) { cmd /c "defrag C: /A" | Select-Object -Last 2; "exit $LASTEXITCODE" }
 Start-Sleep 60
