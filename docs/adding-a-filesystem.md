@@ -266,7 +266,163 @@ What the program must do is in `sdk/volopt.h`:
   disk, in ascending order, or `Global\VolFormatOptimize-NoDisk` if the number
   can't be found. `defrag.com` does not take it.
 
-## 5. Test it
+## 5. The message of Windows for a damaged volume
+
+Optional, VolFormat is not needed for this. Windows tells the user that a disk is
+damaged and offers to repair it, also for the filesystem of a driver, and then
+calls the DLL of the driver. The driver needs no window of its own.
+
+**The driver** answers `FSCTL_IS_VOLUME_DIRTY`:
+
+- 4 bytes, `VOLUME_IS_DIRTY` if the volume is damaged, 0 if not and after a
+  repair. A wrong answer makes Windows ask each time.
+- also for a handle without the right to write.
+- `GetVolumeInformation` must work too, even if the root directory is damaged.
+  Windows needs it before it can call the DLL.
+
+**The installation program** copies the DLL to the system directory as
+`U<name>.dll`, one for each name. `<name>` is exactly what the driver returns as
+the name of the filesystem (`GetVolumeInformation`), for example `UEXT4.dll`. It
+exports the same `ChkdskEx` as in part 3. Remove it together with the driver.
+
+- `Fix` is set, because the user has already agreed.
+- The DLL runs in a process of Windows without a console. Never end the process.
+- Windows shows only the result, not the text of the DLL.
+- Lock and dismount the volume before the first write.
+
+This is enough for a disk that is damaged when it is plugged in. The driver sends
+nothing then.
+
+**Damage that the driver finds while the disk is in use:** Windows doesn't look
+again by itself. The driver
+
+1. writes the error to the disk, if the filesystem has a place for it. If not,
+   Windows says nothing the next time that the disk is plugged in.
+2. answers 1 to `FSCTL_IS_VOLUME_DIRTY` from now on.
+3. tells Windows that the medium was removed and has come back. The volume stays
+   mounted, open files and the drive letter stay as they are.
+
+```c
+/* The PDO of the volume, referenced. Vpb->RealDevice is not always a PDO, and
+   IoReportTargetDeviceChangeAsynchronous stops the system without one. */
+static PDEVICE_OBJECT QueryPdo(PDEVICE_OBJECT TargetDevice)
+{
+    KEVENT              Event;
+    IO_STATUS_BLOCK     Io;
+    PIRP                Irp;
+    PIO_STACK_LOCATION  Sp;
+    PDEVICE_RELATIONS   Relations;
+    PDEVICE_OBJECT      Pdo = NULL;
+    NTSTATUS            Status;
+
+    KeInitializeEvent(&Event, NotificationEvent, FALSE);
+    Irp = IoBuildSynchronousFsdRequest(IRP_MJ_PNP, TargetDevice, NULL, 0, NULL,
+                                       &Event, &Io);
+    if (Irp == NULL) {
+        return NULL;
+    }
+    Irp->IoStatus.Status = STATUS_NOT_SUPPORTED;
+    Sp = IoGetNextIrpStackLocation(Irp);
+    Sp->MinorFunction = IRP_MN_QUERY_DEVICE_RELATIONS;
+    Sp->Parameters.QueryDeviceRelations.Type = TargetDeviceRelation;
+    Status = IoCallDriver(TargetDevice, Irp);
+    if (Status == STATUS_PENDING) {
+        KeWaitForSingleObject(&Event, Executive, KernelMode, FALSE, NULL);
+        Status = Io.Status;
+    }
+    if (NT_SUCCESS(Status) && Io.Information != 0) {
+        Relations = (PDEVICE_RELATIONS)Io.Information;
+        if (Relations->Count != 0) {
+            Pdo = Relations->Objects[0];
+        }
+        ExFreePool(Relations);
+    }
+    return Pdo;
+}
+
+VOID AlertDamage(PDEVICE_OBJECT TargetDevice)
+{
+    /* GUID_IO_MEDIA_REMOVAL, GUID_IO_MEDIA_ARRIVAL */
+    static const GUID Events[2] = {
+        { 0xd07433c1, 0xa98e, 0x11d2,
+          { 0x91, 0x7a, 0x00, 0xa0, 0xc9, 0x06, 0x8f, 0xf3 } },
+        { 0xd07433c0, 0xa98e, 0x11d2,
+          { 0x91, 0x7a, 0x00, 0xa0, 0xc9, 0x06, 0x8f, 0xf3 } } };
+    TARGET_DEVICE_CUSTOM_NOTIFICATION   Notification;
+    PDEVICE_OBJECT                      Pdo = QueryPdo(TargetDevice);
+    ULONG                               i;
+
+    if (Pdo == NULL) {
+        return;
+    }
+    for (i = 0; i < 2; i++) {
+        RtlZeroMemory(&Notification, sizeof(Notification));
+        Notification.Version = 1;
+        Notification.Size = sizeof(Notification);
+        Notification.Event = Events[i];
+        Notification.NameBufferOffset = -1;
+        IoReportTargetDeviceChangeAsynchronous(Pdo, &Notification, NULL, NULL);
+    }
+    ObDereferenceObject(Pdo);
+}
+```
+
+- `TargetDevice` is the device that the volume is mounted on.
+- Call it at `PASSIVE_LEVEL` from a work item or a thread. The disk can be removed
+  at any time: take a reference on `TargetDevice` (`ObReferenceObject`) before the
+  work item is queued, and release it at the end. `QueryPdo` returns the PDO with
+  its own reference, this keeps it valid for the notification. No lock of the
+  volume is necessary for this, only to read the state of the volume before.
+- Send nothing if the volume is no longer mounted. The driver must not be unloaded
+  before the work item has ended.
+- Only once for each mount, the user is told each time. Not for a disk that was
+  already damaged when it was mounted.
+- Send both events. Windows showed nothing with only one of them.
+- A folder of the disk that is open in Explorer can be closed.
+
+**A damaged disk that is already there when a user logs on:** Windows shows
+nothing by itself. The same signal works, but only once Explorer runs, and the
+driver can't rely on an access to the disk to notice that. A service of the
+driver, or a task that starts one of its tools when a user logs on, waits about
+15 seconds after the start of Explorer. It then asks the driver to send the
+signal for each damaged volume that has a drive letter, once for each logon. The
+driver checks again that the volume is damaged.
+
+In the tests, the notification came 18 to 22 seconds after the start of Explorer.
+Several damaged volumes can be announced together, Windows shows a notification for
+each one.
+
+**An event in the system log** is optional. Windows and VolFormat don't need it for
+the message, but it tells an administrator what has happened. NTFS writes event 55
+(`IO_FILE_SYSTEM_CORRUPT_WITH_NAME`) with `IoWriteErrorLogEntry`.
+
+**A volume that the driver can't mount** gets no message. Windows only shows an
+error when it is opened, for example 1393 (`ERROR_DISK_CORRUPT`). This is a known
+limit. A driver can mount an empty read-only volume in its place, this is optional:
+
+- only if the superblock proves that it is this filesystem. Not for a healthy
+  volume with a feature that the driver doesn't know, and not for an old
+  superblock under something else, like LUKS, RAID or a newer format. In doubt,
+  don't mount it.
+- `GetVolumeInformation` returns the real name, `FSCTL_IS_VOLUME_DIRTY` answers 1,
+  and all writes are refused.
+- The repair locks and dismounts the volume before the first write. The next
+  mount then shows the real files.
+
+What Windows shows is its own choice. In the tests with an ext driver:
+
+| | Plugged in | In use, with the signal | Log on, with the signal |
+|---|---|---|---|
+| Windows 10 x64 | notification | notification | notification |
+| Windows 11 x64 | notification | notification | notification |
+| Windows 11 ARM64 | window | window | not tested |
+| Windows Server 2022, 2025 | nothing | nothing | not tested |
+
+A click on the notification opens the window with the question. Without the signal,
+Windows showed nothing in the last two cases. On Windows Server,
+`chkdsk X: /f` works with part 3.
+
+## 6. Test it
 
 1. Build `VolFormat.sln`, or take the installation program from the
    [releases](../../../releases).
